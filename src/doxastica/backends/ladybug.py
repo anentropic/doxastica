@@ -19,9 +19,9 @@ from ``doxastica.backends.ladybug``.
 Two Ladybug details shape ``traverse``. Variable-length patterns are capped at 30 hops by
 default, so a deeper walk raises ``var_length_extend_max_depth`` for its duration, and
 ``max_depth=None`` compiles to the finite :data:`_DEPTH_CEILING`. And ``$param`` isn't accepted
-in the hop range, so the bound is interpolated as a checked ``int``. ``ACYCLIC`` keeps the walk
-cycle-safe, and ``min(length(p))`` with an ``EXISTS {}`` subquery computes
-``(reached, frontier)`` in one query.
+in the hop range, so the bound is interpolated as a checked ``int``. ``SHORTEST`` finds each
+node's distance with a breadth-first search, cycle-safe and without enumerating paths, and an
+``EXISTS {}`` subquery marks the frontier, so ``(reached, frontier)`` is one query.
 """
 
 from __future__ import annotations
@@ -315,9 +315,11 @@ class LadybugBackend:
         """
         Walk ``edge_types`` from ``start`` in one query, as ``BackendPort.traverse``.
 
-        An ``ACYCLIC`` variable-length match gives the reachable set, excluding ``start``. A
-        node is on the frontier when its shortest distance equals the bound and it still has a
-        neighbour, the same rule as the in-memory backend's walk.
+        A ``SHORTEST`` variable-length match gives the reachable set, excluding ``start``, with
+        each node's shortest distance. A node is on the frontier when that distance equals the
+        bound and it still has a neighbour, the same rule as the in-memory backend's walk.
+        ``SHORTEST`` searches breadth-first; ``ACYCLIC`` would enumerate every path, which grows
+        exponentially on a densely connected graph.
 
         ``max_depth=None`` compiles to :data:`_DEPTH_CEILING` hops, and a walk that reaches the
         ceiling raises ``RuntimeError`` rather than returning a truncated closure. When the bound
@@ -355,7 +357,7 @@ class LadybugBackend:
             )
             return frozenset(), frozenset({str(start)}) if has_neighbour else frozenset()
         cypher = (
-            f"MATCH p=(a:{node} {{{pk}: $start}}){lhs}[:{rels}* ACYCLIC 1..{bound}]{rhs}(b:{node}) "
+            f"MATCH p=(a:{node} {{{pk}: $start}}){lhs}[:{rels}* SHORTEST 1..{bound}]{rhs}(b:{node}) "
             f"WHERE b.{pk} <> $start "
             f"WITH b, min(length(p)) AS d "
             f"RETURN b.{pk} AS state_id, d, "
