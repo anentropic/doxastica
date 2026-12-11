@@ -19,9 +19,9 @@ from ``doxastica.backends.ladybug``.
 Two Ladybug details shape ``traverse``. Variable-length patterns are capped at 30 hops by
 default, so a deeper walk raises ``var_length_extend_max_depth`` for its duration, and
 ``max_depth=None`` compiles to the finite :data:`_DEPTH_CEILING`. And ``$param`` isn't accepted
-in the hop range, so the bound is interpolated as a checked ``int``. ``ACYCLIC`` keeps the walk
-cycle-safe, and ``min(length(p))`` with an ``EXISTS {}`` subquery computes
-``(reached, frontier)`` in one query.
+in the hop range, so the bound is interpolated as a checked ``int``. ``SHORTEST`` finds each
+node's distance with a breadth-first search, cycle-safe and without enumerating paths, and an
+``EXISTS {}`` subquery marks the frontier, so ``(reached, frontier)`` is one query.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from doxastica import errors
+from doxastica.ports import EDGE_ENDPOINTS
 
 try:
     import ladybug as lb
@@ -87,14 +88,13 @@ _OPEN: weakref.WeakKeyDictionary[lb.Connection, _Transaction] = weakref.WeakKeyD
 # two can't diverge.
 _PK_BY_LABEL = {"Scope": "scope_id", "Belief": "belief_id", "BeliefState": "state_id"}
 
-# Edge type -> (FROM label, TO label). HAS_REVISION runs from a Belief to a BeliefState; the
-# other edge types join two BeliefStates.
-_EDGE_ENDPOINTS = {
-    "HAS_REVISION": ("Belief", "BeliefState"),
-    "SUPERSEDES": ("BeliefState", "BeliefState"),
-    "DEPENDS_ON": ("BeliefState", "BeliefState"),
-    "DERIVED_FROM": ("BeliefState", "BeliefState"),
-}
+
+def _endpoints(edge_type: EdgeType | str) -> tuple[str, str]:
+    """The labels ``edge_type`` joins; ``ValueError`` for a type the schema has no table for."""
+    try:
+        return EDGE_ENDPOINTS[str(edge_type)]
+    except KeyError:
+        raise ValueError(f"unknown edge type: {edge_type!r}") from None
 
 
 def _validate_namespace(ns: str) -> None:
@@ -254,9 +254,10 @@ class LadybugBackend:
         """
         Add a typed directed edge; idempotent, so a repeated edge yields exactly one.
 
-        Matches both endpoints, with the labels ``_EDGE_ENDPOINTS`` gives for the edge type,
-        then ``MERGE (a)-[:{ns}_{edge_type}]->(b)``. A missing endpoint matches nothing, so no
-        edge is laid and nothing is raised.
+        Matches both endpoints, with the labels :data:`~doxastica.ports.EDGE_ENDPOINTS` gives
+        for the edge type, then ``MERGE (a)-[:{ns}_{edge_type}]->(b)``. A missing endpoint
+        matches nothing, so no edge is laid and nothing is raised. An edge type the schema
+        has no table for raises ``ValueError``.
 
         Edge properties aren't stored: a non-empty ``props`` raises ``NotImplementedError``
         rather than being dropped.
@@ -265,7 +266,7 @@ class LadybugBackend:
             raise NotImplementedError(
                 "add_edge does not yet store edge properties; got non-empty props"
             )
-        from_label, to_label = _EDGE_ENDPOINTS[str(edge_type)]
+        from_label, to_label = _endpoints(edge_type)
         rel = f"{self._ns}_{edge_type}"
         a_node = f"{self._ns}_{from_label}"
         b_node = f"{self._ns}_{to_label}"
@@ -315,9 +316,11 @@ class LadybugBackend:
         """
         Walk ``edge_types`` from ``start`` in one query, as ``BackendPort.traverse``.
 
-        An ``ACYCLIC`` variable-length match gives the reachable set, excluding ``start``. A
-        node is on the frontier when its shortest distance equals the bound and it still has a
-        neighbour, the same rule as the in-memory backend's walk.
+        A ``SHORTEST`` variable-length match gives the reachable set, excluding ``start``, with
+        each node's shortest distance. A node is on the frontier when that distance equals the
+        bound and it still has a neighbour, the same rule as the in-memory backend's walk.
+        ``SHORTEST`` searches breadth-first; ``ACYCLIC`` would enumerate every path, which grows
+        exponentially on a densely connected graph.
 
         ``max_depth=None`` compiles to :data:`_DEPTH_CEILING` hops, and a walk that reaches the
         ceiling raises ``RuntimeError`` rather than returning a truncated closure. When the bound
@@ -337,7 +340,7 @@ class LadybugBackend:
         if not edge_types:  # would compile to the malformed pattern `[:* ...]`
             raise ValueError("traverse requires at least one edge type")
         for edge_type in edge_types:
-            if str(edge_type) not in _EDGE_ENDPOINTS:
+            if str(edge_type) not in EDGE_ENDPOINTS:
                 raise ValueError(f"unknown edge type for traverse: {edge_type!r}")
         rels = "|".join(f"{ns}_{edge_type}" for edge_type in edge_types)
         node = f"{ns}_BeliefState"
@@ -355,7 +358,8 @@ class LadybugBackend:
             )
             return frozenset(), frozenset({str(start)}) if has_neighbour else frozenset()
         cypher = (
-            f"MATCH p=(a:{node} {{{pk}: $start}}){lhs}[:{rels}* ACYCLIC 1..{bound}]{rhs}(b:{node}) "
+            f"MATCH p=(a:{node} {{{pk}: $start}})"
+            f"{lhs}[:{rels}* SHORTEST 1..{bound}]{rhs}(b:{node}) "
             f"WHERE b.{pk} <> $start "
             f"WITH b, min(length(p)) AS d "
             f"RETURN b.{pk} AS state_id, d, "
