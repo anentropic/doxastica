@@ -126,5 +126,9 @@ class BackendPort(Protocol):
         ...
 
     def unit_of_work(self) -> AbstractContextManager[None]:
-        """Return an atomic (all-or-nothing) write-transaction context manager."""
+        """
+        Return an atomic (all-or-nothing) write-transaction context manager.
+
+        A unit opened inside another joins it, so the core's own units nest inside a caller's.
+        """
         ...

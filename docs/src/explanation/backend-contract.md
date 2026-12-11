@@ -63,9 +63,10 @@ A backend MUST implement exactly these five primitives, with these semantics:
   write-transaction context manager. The core groups a multi-write operation (e.g. a
   `revise`: append a new `BeliefState`, lay its `HAS_REVISION` hub edge, and lay the
   `SUPERSEDES` edge to the prior state) inside one `unit_of_work`; either all writes commit
-  or none do. (On LadybugDB that holds unless the block catches a failed statement and goes
-  on: Ladybug may have ended the transaction at it. The error the unit then raises carries
-  a note saying how many writes may not be undone.) There is **no** stored `CURRENT_STATE`
+  or none do. A unit opened inside another joins it, so a caller can group several core
+  operations in one `MemoryCore.unit_of_work()`. (On LadybugDB a failed statement may end
+  the transaction, so once anything inside a unit has failed, even a failure the block
+  caught, the unit runs no more statements and rolls back.) There is **no** stored `CURRENT_STATE`
   pointer for the backend to re-point: current state is *derived* by the core from the
   append-only states, so the backend only ever appends.
 

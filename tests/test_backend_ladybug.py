@@ -15,13 +15,10 @@ Task 2 (SC4 confirmations): ``test_five_primitives`` (BACK-02),
 ``test_unit_of_work_rollback`` (A2) — port unchanged, SC4 confirmed.
 """
 
-import contextlib
-
 import pytest
 
 lb = pytest.importorskip("ladybug")
 
-from doxastica.backends import ladybug as ladybug_backend  # noqa: E402  (after importorskip gate)
 from doxastica.backends.ladybug import LadybugBackend  # noqa: E402
 
 # Ladybug maps 8 TiB per database by default, and a test's caught exceptions can keep its
@@ -268,21 +265,24 @@ def test_unit_of_work_rollback() -> None:
     be.close()
 
 
+_DUPLICATE = "CREATE (n:dx_BeliefState {state_id:'a'})"
+
+
 @pytest.mark.parametrize(
     ("statement", "failure"),
     [
-        ("CREATE (n:dx_BeliefState {state_id:'a'})", "duplicated primary key"),
+        (_DUPLICATE, "duplicated primary key"),
         ("RETURN 1/0", "Divide by zero"),
+        ("NOT CYPHER", "Parser exception"),
     ],
 )
 def test_unit_of_work_reports_the_failure_not_the_rollback(statement: str, failure: str) -> None:
-    """A statement Ladybug fails at run time is the error raised, not the ROLLBACK after it."""
+    """A failed statement is the error raised, not the ROLLBACK after it, and nothing is kept."""
     be = _memory()
     be.upsert_node("BeliefState", "a", {})
     with pytest.raises(RuntimeError, match=failure) as raised, be.unit_of_work():
         be.upsert_node("BeliefState", "b", {})
         be._exec(statement)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    # Ladybug already rolled it back: nothing to add, and nothing written.
     assert not getattr(raised.value, "__notes__", [])
     assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
     with be.unit_of_work():
@@ -291,38 +291,57 @@ def test_unit_of_work_reports_the_failure_not_the_rollback(statement: str, failu
     be.close()
 
 
-def test_unit_of_work_notes_writes_after_a_failure_it_caught() -> None:
-    """A block that catches a failed statement and goes on is told its unit wasn't undone."""
+@pytest.mark.parametrize(
+    ("statement", "parameters", "failure"),
+    [
+        (_DUPLICATE, None, "duplicated primary key"),
+        ("RETURN 1/0", None, "Divide by zero"),
+        ("NOT CYPHER", None, "Parser exception"),
+        ("CREATE (n:dx_BeliefState {state_id:$x})", {"x": object()}, "Unknown parameter type"),
+        ("CREATE (n:dx_BeliefState {state_id:$x})", {"x": 2**70}, "Unable to cast"),
+    ],
+)
+def test_unit_of_work_runs_nothing_after_a_failure_it_caught(
+    statement: str,
+    parameters: dict[str, object] | None,
+    failure: str,
+) -> None:
+    """
+    After a caught failure the unit refuses every statement and keeps none of its writes.
+
+    Ladybug ends the transaction at some failures and not others; either way, a write after it
+    must not commit on its own.
+    """
     be = _memory()
     be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        # Ladybug ended the transaction: this write commits on its own.
+    with pytest.raises(RuntimeError, match="already failed") as raised, be.unit_of_work():
+        be.upsert_node("BeliefState", "b", {})
+        with pytest.raises(RuntimeError, match=failure):
+            be._exec(statement, parameters)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         be.upsert_node("BeliefState", "c", {})
-        raise RuntimeError("boom")
-    assert any("not undone" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "c"]
+    assert failure in str(raised.value.__cause__)
+    assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
     be.close()
 
 
-def test_unit_of_work_notes_writes_before_a_second_failure() -> None:
-    """The note follows the first failure that may have ended the transaction, not the last."""
+def test_unit_of_work_that_finishes_after_a_caught_failure_rolls_back() -> None:
+    """A block that catches a failure and finishes is told nothing was committed."""
     be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="Divide by zero") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "c", {})
-        be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert any("not undone" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "c"]
+    with pytest.raises(RuntimeError, match="not committed") as raised, be.unit_of_work():
+        be.upsert_node("BeliefState", "a", {})
+        with pytest.raises(RuntimeError, match="Parser exception"):
+            be._exec("NOT CYPHER")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert "Parser exception" in str(raised.value.__cause__)
+    assert _ids(be.match_nodes("BeliefState", {})) == []
+    with be.unit_of_work():  # the connection is usable again
+        be.upsert_node("BeliefState", "b", {})
+    assert _ids(be.match_nodes("BeliefState", {})) == ["b"]
     be.close()
 
 
 @pytest.mark.parametrize("cause", ["from", "context", "none"])
 def test_unit_of_work_reports_a_wrapped_failure_silently(cause: str) -> None:
-    """However the block wraps the failure, nothing ran after it, so nothing is noted."""
+    """However the block wraps the failure, its own error is raised, with no note."""
     be = _memory()
     with pytest.raises(LookupError) as raised, be.unit_of_work():
         try:
@@ -337,306 +356,58 @@ def test_unit_of_work_reports_a_wrapped_failure_silently(cause: str) -> None:
     be.close()
 
 
-def test_unit_of_work_counts_no_reads_after_a_failure_it_caught() -> None:
-    """Reads after the failure, a deep walk's cap lift and restore among them, write nothing."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.match_nodes("BeliefState", {})
-        be.traverse("a", frozenset({"DEPENDS_ON"}), None)  # lifts the cap past the default
-        raise RuntimeError("boom")
-    assert not getattr(raised.value, "__notes__", [])
-    be.close()
-
-
-def test_unit_of_work_that_finishes_after_a_caught_failure_says_why_commit_fails() -> None:
-    """Ladybug's COMMIT error carries the failure that ended the unit and what came after."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with (
-        pytest.raises(RuntimeError, match="No active transaction for COMMIT") as raised,
-        be.unit_of_work(),
-    ):
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "c", {})
-    assert any(
-        "duplicated primary key" in note and "1 write(s)" in note for note in raised.value.__notes__
-    )
-    be.close()
-
-
-def test_unit_of_work_that_finishes_after_a_caught_failure_says_nothing_came_after() -> None:
-    """With nothing written after the failure, the COMMIT error's note says so."""
-    be = _memory()
-    with (
-        pytest.raises(RuntimeError, match="No active transaction for COMMIT") as raised,
-        be.unit_of_work(),
-    ):
-        be.upsert_node("BeliefState", "a", {})
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert any(
-        "Divide by zero" in note and "nothing was written after it" in note
-        for note in raised.value.__notes__
-    )
-    assert _ids(be.match_nodes("BeliefState", {})) == []
-    be.close()
-
-
-def test_unit_of_work_counts_writes_through_every_backend_on_its_connection() -> None:
-    """Tenants share the connection, so a write through another one is counted too (R19)."""
+def test_unit_of_work_stops_every_backend_on_its_connection_after_a_failure() -> None:
+    """Tenants share the connection and its transaction, so a failure in one stops the other."""
     db = lb.Database(max_db_size=_MAPPING)
     conn = lb.Connection(db)
     a = LadybugBackend(conn, namespace="a", owns_conn=False)
     b = LadybugBackend(conn, namespace="b", owns_conn=False)
-    with pytest.raises(RuntimeError, match="boom") as raised, a.unit_of_work():
+    with pytest.raises(RuntimeError, match="already failed"), a.unit_of_work():
+        b.upsert_node("BeliefState", "x", {})
         with pytest.raises(RuntimeError, match="Divide by zero"):
             a._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         b.upsert_node("BeliefState", "c", {})
-        raise RuntimeError("boom")
-    assert any("not undone" in note for note in raised.value.__notes__)
-    assert _ids(b.match_nodes("BeliefState", {})) == ["c"]
+    assert _ids(b.match_nodes("BeliefState", {})) == []
 
 
-def test_unit_of_work_notes_a_failure_on_the_bare_connection() -> None:
-    """A statement failed outside any backend still shows the unit wasn't undone."""
+def test_unit_of_work_inside_another_joins_its_transaction() -> None:
+    """An inner unit commits with the outer one, and is undone if the outer one fails."""
     be = _memory()
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._conn.execute("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "c", {})
-        raise RuntimeError("boom")
-    assert any("already ended" in note and "1 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["c"]
-    be.close()
-
-
-def test_unit_of_work_passes_a_failure_on_the_bare_connection_with_no_writes_silently() -> None:
-    """With nothing written, nothing can have escaped the unit, whenever the failure came."""
-    be = _memory()
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._conn.execute("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.match_nodes("BeliefState", {})
-        raise RuntimeError("boom")
-    assert not getattr(raised.value, "__notes__", [])
-    be.close()
-
-
-@pytest.mark.parametrize(("write", "note"), [(True, "1 write(s)"), (False, "it wrote nothing")])
-def test_unit_of_work_that_finishes_after_a_failure_on_the_bare_connection_says_why(
-    write: bool,
-    note: str,
-) -> None:
-    """Ladybug's COMMIT error says the transaction ended at a failure no backend saw."""
-    be = _memory()
-    with (
-        pytest.raises(RuntimeError, match="No active transaction for COMMIT") as raised,
-        be.unit_of_work(),
-    ):
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._conn.execute("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        if write:
+    with be.unit_of_work():
+        with be.unit_of_work():
+            be.upsert_node("BeliefState", "a", {})
+        be.upsert_node("BeliefState", "b", {})
+    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "b"]
+    with pytest.raises(RuntimeError, match="boom"), be.unit_of_work():
+        with be.unit_of_work():
             be.upsert_node("BeliefState", "c", {})
-    assert any("already ended" in text and note in text for text in raised.value.__notes__)
+        raise RuntimeError("boom")
+    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "b"]
     be.close()
 
 
-def test_unit_of_work_keeps_a_transaction_a_parameter_it_cant_bind_left_open() -> None:
-    """A parameter Ladybug can't bind leaves the transaction open: what follows rolls back."""
+def test_unit_of_work_does_not_commit_after_an_inner_unit_failed() -> None:
+    """An inner unit's writes can't be undone alone, so its caught failure stops the outer one."""
     be = _memory()
-    with pytest.raises(RuntimeError, match="Divide by zero") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Unknown parameter type"):
-            be._exec(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-                "CREATE (n:dx_BeliefState {state_id:$x})", {"x": object()}
-            )
-        be.upsert_node("BeliefState", "c", {})
-        be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert not getattr(raised.value, "__notes__", [])
+    with pytest.raises(RuntimeError, match="not committed") as raised, be.unit_of_work():
+        be.upsert_node("BeliefState", "a", {})
+        with pytest.raises(ValueError, match="inner"), be.unit_of_work():
+            be.upsert_node("BeliefState", "b", {})
+            raise ValueError("inner")
+    assert isinstance(raised.value.__cause__, ValueError)
     assert _ids(be.match_nodes("BeliefState", {})) == []
     be.close()
 
 
-def test_unit_of_work_counts_what_a_unit_inside_it_wrote() -> None:
-    """A unit opened once the outer transaction is gone commits on its own: it is counted."""
+def test_unit_of_work_reports_a_failure_on_the_bare_connection_at_commit() -> None:
+    """A failure outside any backend can't be seen, but Ladybug's COMMIT error still surfaces."""
     be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        with be.unit_of_work():
-            be.upsert_node("BeliefState", "c", {})
-        be.upsert_node("BeliefState", "d", {})
-        raise RuntimeError("boom")
-    assert any("2 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "c", "d"]
-    be.close()
-
-
-def test_unit_of_work_counts_nothing_a_unit_inside_it_rolled_back() -> None:
-    """Neither the inner unit's BEGIN nor its rolled-back write is a write of the outer one."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        with pytest.raises(LookupError), be.unit_of_work():
-            be.upsert_node("BeliefState", "c", {})
-            raise LookupError("inner")
-        raise RuntimeError("boom")
-    assert not getattr(raised.value, "__notes__", [])
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
-    be.close()
-
-
-def test_unit_of_work_counts_only_what_a_failed_unit_inside_it_kept() -> None:
-    """A failure in the nested unit rolled back its writes before it; those after are kept."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        with pytest.raises(LookupError), be.unit_of_work():
-            be.upsert_node("BeliefState", "c", {})
-            with pytest.raises(RuntimeError, match="Divide by zero"):
-                be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            be.upsert_node("BeliefState", "d", {})
-            raise LookupError("inner")
-        raise RuntimeError("boom")
-    assert any("the 1 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "d"]
-    be.close()
-
-
-def test_unit_of_work_counts_a_unit_inside_it_that_failed_unseen() -> None:
-    """A nested unit whose transaction a bare-connection failure ended may have kept it all."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        with pytest.raises(LookupError), be.unit_of_work():
-            be.upsert_node("BeliefState", "c", {})
-            with pytest.raises(RuntimeError, match="Divide by zero"):
-                be._conn.execute("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            raise LookupError("inner")
-        raise RuntimeError("boom")
-    assert any("the 1 write(s)" in note for note in raised.value.__notes__)
-    be.close()
-
-
-def test_unit_of_work_counts_all_of_a_unit_inside_it_that_committed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A nested unit that commits after a failure kept everything: the failure didn't end it."""
-    # Stands in for a failure not yet known to leave the transaction open.
-    monkeypatch.setattr(ladybug_backend, "_KEEPS_TRANSACTION", ("Parser exception",))
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        with be.unit_of_work():
-            be.upsert_node("BeliefState", "c", {})
-            with pytest.raises(RuntimeError, match="Unknown parameter type"):
-                be._exec(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-                    "CREATE (n:dx_BeliefState {state_id:$x})", {"x": object()}
-                )
-            be.upsert_node("BeliefState", "d", {})
-        raise RuntimeError("boom")
-    assert any("the 2 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "c", "d"]
-    be.close()
-
-
-def test_unit_of_work_exited_out_of_order_leaves_no_unit_open() -> None:
-    """A unit that exits before one nested in it isn't put back when the nested one exits."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    outer, inner = be.unit_of_work(), be.unit_of_work()
-    outer.__enter__()
-    with pytest.raises(RuntimeError, match="duplicated primary key"):
-        be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    inner.__enter__()
-    with contextlib.suppress(RuntimeError):
-        outer.__exit__(None, None, None)
-    with contextlib.suppress(RuntimeError):
-        inner.__exit__(None, None, None)
-    assert be._conn not in ladybug_backend._UNITS  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    be.close()
-
-
-def test_unit_of_work_counts_what_a_unit_exited_out_of_order_kept() -> None:
-    """A unit that exits before one nested in it still counts its writes in its outer unit."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    duplicate = "CREATE (n:dx_BeliefState {state_id:'a'})"
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        middle, inner = be.unit_of_work(), be.unit_of_work()
-        middle.__enter__()
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "c", {})
-        inner.__enter__()
-        with contextlib.suppress(RuntimeError):
-            middle.__exit__(None, None, None)
-        inner.__exit__(None, None, None)
-        raise RuntimeError("boom")
-    assert any("the 1 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "c"]
-    be.close()
-
-
-def test_unit_of_work_exited_before_a_unit_inside_it_leaves_it_the_transaction() -> None:
-    """Ladybug's one transaction is the nested unit's: the unit exiting first doesn't commit it."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    duplicate = "CREATE (n:dx_BeliefState {state_id:'a'})"
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        middle, inner = be.unit_of_work(), be.unit_of_work()
-        middle.__enter__()
-        be.upsert_node("BeliefState", "x", {})
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        inner.__enter__()
-        be.upsert_node("BeliefState", "y", {})
-        with pytest.raises(RuntimeError, match="No active transaction for COMMIT") as gone:
-            middle.__exit__(None, None, None)
-        assert any("nothing was written after it" in note for note in gone.value.__notes__)
-        inner.__exit__(None, None, None)  # commits y: the transaction was still inner's
-        raise RuntimeError("boom")
-    assert any("the 1 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "y"]
-    be.close()
-
-
-def test_unit_of_work_exited_early_counts_writes_after_an_unseen_failure() -> None:
-    """A failure on the bare connection ended this unit's transaction: all its writes may stay."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        middle, inner = be.unit_of_work(), be.unit_of_work()
-        middle.__enter__()
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._conn.execute("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "c", {})
-        inner.__enter__()
-        with pytest.raises(RuntimeError, match="No active transaction for COMMIT") as gone:
-            middle.__exit__(None, None, None)
-        assert any("bare connection" in note for note in gone.value.__notes__)
-        inner.__exit__(None, None, None)
-        raise RuntimeError("boom")
-    assert any("the 1 write(s)" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "c"]
+    with (
+        pytest.raises(RuntimeError, match="No active transaction for COMMIT"),
+        be.unit_of_work(),
+        pytest.raises(RuntimeError, match="Divide by zero"),
+    ):
+        be._conn.execute("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     be.close()
 
 
@@ -725,144 +496,6 @@ def test_close_closes_the_database_when_the_connection_wont_close() -> None:
     assert be._db.is_closed  # noqa: SLF001  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue, reportUnknownMemberType]
 
 
-def test_unit_of_work_failing_before_a_unit_inside_it_leaves_it_the_rollback() -> None:
-    """A unit that fails while one nested in it is open leaves that one to roll back its writes."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    duplicate = "CREATE (n:dx_BeliefState {state_id:'a'})"
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        middle, inner = be.unit_of_work(), be.unit_of_work()
-        middle.__enter__()
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        inner.__enter__()
-        be.upsert_node("BeliefState", "y", {})
-        middling = LookupError("middle")
-        middle.__exit__(LookupError, middling, None)
-        assert not getattr(middling, "__notes__", [])
-        inner.__exit__(LookupError, LookupError("inner"), None)  # rolls y back
-        raise RuntimeError("boom")
-    assert not getattr(raised.value, "__notes__", [])
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
-    be.close()
-
-
-def test_unit_of_work_failing_before_a_unit_inside_it_notes_its_writes_after() -> None:
-    """Failing early, a unit still notes what it wrote after a failure that ended its own."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    duplicate = "CREATE (n:dx_BeliefState {state_id:'a'})"
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        middle, inner = be.unit_of_work(), be.unit_of_work()
-        middle.__enter__()
-        with pytest.raises(RuntimeError, match="duplicated primary key"):
-            be._exec(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "x", {})  # outside any transaction
-        inner.__enter__()
-        be.upsert_node("BeliefState", "y", {})
-        middling = LookupError("middle")
-        middle.__exit__(LookupError, middling, None)
-        assert any("the 1 write(s) after it" in note for note in middling.__notes__)
-        inner.__exit__(LookupError, LookupError("inner"), None)  # rolls y back
-        raise RuntimeError("boom")
-    assert any("the 1 write(s) after it" in note for note in raised.value.__notes__)
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "x"]
-    be.close()
-
-
-def test_unit_of_work_failing_before_a_unit_inside_it_notes_an_unseen_failure() -> None:
-    """Failing early after a failure no backend saw, a unit notes what it may have lost."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    duplicate = "CREATE (n:dx_BeliefState {state_id:'a'})"
-    middle, inner = be.unit_of_work(), be.unit_of_work()
-    middle.__enter__()
-    with pytest.raises(RuntimeError, match="duplicated primary key"):
-        be._conn.execute(duplicate)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    be.upsert_node("BeliefState", "x", {})  # outside any transaction
-    inner.__enter__()
-    be.upsert_node("BeliefState", "y", {})
-    middling = LookupError("middle")
-    middle.__exit__(LookupError, middling, None)
-    assert any("any of its 1 write(s)" in note for note in middling.__notes__)
-    inner.__exit__(LookupError, LookupError("inner"), None)  # rolls y back
-    assert _ids(be.match_nodes("BeliefState", {})) == ["a", "x"]
-    be.close()
-
-
-def test_unit_of_work_counts_no_schema_as_writes() -> None:
-    """A tenant set up on the connection mid-unit creates tables, not data: nothing is noted."""
-    db = lb.Database(max_db_size=_MAPPING)
-    conn = lb.Connection(db)
-    be = LadybugBackend(conn, namespace="a", owns_conn=False)
-    with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        LadybugBackend(conn, namespace="b", owns_conn=False)
-        raise RuntimeError("boom")
-    assert not getattr(raised.value, "__notes__", [])
-
-
-def test_unit_of_work_keeps_a_transaction_a_parameter_it_cant_convert_left_open() -> None:
-    """An int past int64 fails in the binding, before Ladybug: what follows rolls back."""
-    be = _memory()
-    with pytest.raises(RuntimeError, match="Divide by zero") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Unable to cast Python instance"):
-            be._exec(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-                "CREATE (n:dx_BeliefState {state_id:$x})", {"x": 2**70}
-            )
-        be.upsert_node("BeliefState", "c", {})
-        be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert not getattr(raised.value, "__notes__", [])
-    assert _ids(be.match_nodes("BeliefState", {})) == []
-    be.close()
-
-
-def test_unit_of_work_counts_nothing_kept_by_a_unit_inside_it_whose_commit_failed() -> None:
-    """A COMMIT that fails for its own reason found its transaction: nothing ran outside it."""
-    be = _memory()
-    be.upsert_node("BeliefState", "a", {})
-    outer = be.unit_of_work()
-    outer.__enter__()
-    with pytest.raises(RuntimeError, match="duplicated primary key"):
-        be._exec("CREATE (n:dx_BeliefState {state_id:'a'})")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    unit = ladybug_backend._UNITS[be._conn]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    with pytest.raises(RuntimeError), be.unit_of_work():
-        be.upsert_node("BeliefState", "c", {})
-        be._conn.close()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert unit.writes_after == 0
-    with contextlib.suppress(RuntimeError):
-        outer.__exit__(None, None, None)
-
-
-def test_unit_of_work_notes_a_commit_failure_only_when_the_transaction_is_gone() -> None:
-    """A COMMIT that fails for its own reason isn't blamed on an earlier failure."""
-    be = _memory()
-    with pytest.raises(RuntimeError) as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Divide by zero"):
-            be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be._conn.close()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert "No active transaction" not in str(raised.value)
-    assert not getattr(raised.value, "__notes__", [])
-
-
-def test_unit_of_work_keeps_a_transaction_a_syntax_error_left_open() -> None:
-    """A statement that doesn't parse leaves the transaction open: what follows rolls back."""
-    be = _memory()
-    with pytest.raises(RuntimeError, match="Divide by zero") as raised, be.unit_of_work():
-        with pytest.raises(RuntimeError, match="Parser exception"):
-            be._exec("NOT CYPHER")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        be.upsert_node("BeliefState", "c", {})
-        be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert not getattr(raised.value, "__notes__", [])
-    assert _ids(be.match_nodes("BeliefState", {})) == []
-    be.close()
-
-
 def test_unit_of_work_notes_a_rollback_that_fails() -> None:
     """A ROLLBACK that fails for another reason is noted on the block's error, not raised."""
     be = _memory()
@@ -878,4 +511,23 @@ def test_unit_of_work_persists_on_success() -> None:
     with be.unit_of_work():
         be.upsert_node("BeliefState", "a", {})
     assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
+    be.close()
+
+
+def test_deep_walk_that_fails_in_a_unit_of_work_restores_the_cap() -> None:
+    """A deep walk that fails inside a unit raises its own error and leaves the cap as it was."""
+    be = _memory()
+    be.upsert_node("BeliefState", "a", {})
+    real = be._conn.execute  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def failing(cypher: str, parameters: dict[str, object] | None = None) -> object:
+        if cypher.startswith("MATCH p="):
+            raise RuntimeError("walk failed")
+        return real(cypher, parameters=parameters or {})
+
+    be._conn.execute = failing  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # noqa: SLF001
+    with pytest.raises(RuntimeError, match="walk failed"), be.unit_of_work():
+        be.traverse("a", frozenset({"DEPENDS_ON"}), None)
+    be._conn.execute = real  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # noqa: SLF001
+    assert be._read_var_length_cap() == 30  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     be.close()
