@@ -39,8 +39,9 @@ A backend MUST implement exactly these five primitives, with these semantics:
   properties **exact-match** every entry in `where` (**AND-combined**). No query language is
   exposed; `where` is a plain property-equality predicate map, never a string.
 - **`traverse(start, edge_types, max_depth, direction="out") -> (reached, frontier)`** — the
-  **single** graph-walk primitive. Following only edges in `edge_types` from `start`, it returns:
-  - `reached`: the **de-duplicated, cycle-safe** set of reachable nodes (a visited-set
+  **single** graph-walk primitive. Following only edges in `edge_types` from `start`, it returns
+  two `frozenset[str]`s of node ids (the core reads properties back with `match_nodes`):
+  - `reached`: the **cycle-safe** set of reachable node ids, excluding `start` (a visited-set
     walk; the backend MUST terminate on cyclic graphs, never loop);
   - `frontier`: the set of node ids left **unexpanded** when `max_depth` is reached.
 
@@ -57,15 +58,14 @@ A backend MUST implement exactly these five primitives, with these semantics:
     `get_impact` walks AGAINST the stored arrows (edge storage is dependent→source).
 
   BOTH directions on BOTH backends **MUST agree** (the conformance suite exercises each).
-  `reached` ordering remains non-contractual in either direction (see
-  [Ordering left to the core](#5-ordering-left-to-the-core)).
 - **`unit_of_work() -> AbstractContextManager[None]`** — an **atomic** (all-or-nothing)
   write-transaction context manager. The core groups a multi-write operation (e.g. a
   `revise`: append a new `BeliefState`, lay its `HAS_REVISION` hub edge, and lay the
   `SUPERSEDES` edge to the prior state) inside one `unit_of_work`; either all writes commit
-  or none do. (On LadybugDB that holds unless the block catches a failed statement and goes
-  on: Ladybug may have ended the transaction at it. The error the unit then raises carries
-  a note saying how many writes may not be undone.) There is **no** stored `CURRENT_STATE`
+  or none do. A unit opened inside another joins it, so a caller can group several core
+  operations in one `MemoryCore.unit_of_work()`. (On LadybugDB a failed statement may end
+  the transaction, so once anything inside a unit has failed, even a failure the block
+  caught, the unit runs no more statements and rolls back.) There is **no** stored `CURRENT_STATE`
   pointer for the backend to re-point: current state is *derived* by the core from the
   append-only states, so the backend only ever appends.
 

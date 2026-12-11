@@ -47,7 +47,7 @@ def test_add_edge_is_idempotent() -> None:
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("DEPENDS_ON", "a", "b")
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert [_value(r) for r in reached] == ["b"], (
+    assert sorted(reached) == ["b"], (
         f"double add_edge must not duplicate the successor; got {reached}"
     )
 
@@ -80,7 +80,7 @@ def test_traverse_is_cycle_safe() -> None:
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "a")  # closes the cycle
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert sorted(_value(r) for r in reached) == ["b", "c"], (
+    assert sorted(reached) == ["b", "c"], (
         f"cycle traverse returns the de-duplicated reachable set (no start); got {reached}"
     )
     assert frontier == frozenset(), "unbounded traverse has an empty frontier"
@@ -95,7 +95,7 @@ def test_traverse_unbounded_empty_frontier() -> None:
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "d")
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert sorted(_value(r) for r in reached) == ["b", "c", "d"]
+    assert sorted(reached) == ["b", "c", "d"]
     assert frontier == frozenset(), "unbounded traverse has an empty frontier"
 
 
@@ -108,7 +108,7 @@ def test_traverse_bounded_frontier() -> None:
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "d")
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), 2)
-    assert sorted(_value(r) for r in reached) == ["b", "c"], (
+    assert sorted(reached) == ["b", "c"], (
         f"bounded traverse returns nodes within max_depth; got {reached}"
     )
     assert frontier == frozenset({"c"}), (
@@ -124,9 +124,7 @@ def test_traverse_follows_only_named_edge_types() -> None:
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("SUPERSEDES", "a", "c")
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert [_value(r) for r in reached] == ["b"], (
-        f"only DEPENDS_ON should be followed; got {reached}"
-    )
+    assert sorted(reached) == ["b"], f"only DEPENDS_ON should be followed; got {reached}"
 
 
 def test_unit_of_work_rolls_back_on_error() -> None:
@@ -141,7 +139,7 @@ def test_unit_of_work_rolls_back_on_error() -> None:
         "writes inside a failed unit_of_work must be rolled back"
     )
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert reached == [], "edges written in a failed unit_of_work must be rolled back"
+    assert reached == frozenset(), "edges written in a failed unit_of_work must be rolled back"
 
 
 def test_unit_of_work_persists_on_success() -> None:

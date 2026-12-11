@@ -223,8 +223,7 @@ def test_query_scope_deterministic_order(backend: BackendPort) -> None:
     core.revise("s", "B", "b", e2)
 
     result = core.query_scope("s", BeliefFilter())
-    keys = [(str(s.source_event_id), str(s.state_id)) for s in result]
-    assert keys == sorted(keys), "query_scope returns states in (source_event_id, state_id) order"
+    assert [s.belief_id for s in result] == ["A", "B", "C"], "sorted by ascending source_event_id"
 
 
 # --------------------------------------------------------------------------------------------

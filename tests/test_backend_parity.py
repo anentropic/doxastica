@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from doxastica import MemoryCore
+from doxastica import BeliefFilter, MemoryCore
 from doxastica.models import WORLD_SCOPE_ID
 
 if TYPE_CHECKING:
@@ -71,9 +71,9 @@ def _belief(backend: BackendPort, belief_id: str, **props: Any) -> None:
     backend.upsert_node("Belief", belief_id, {"belief_id": belief_id, **props})
 
 
-def _reached_ids(reached: list[dict[str, Any]]) -> list[str]:
-    """Normalize a ``reached`` row list to a sorted list of ``str`` state_ids (order-agnostic)."""
-    return sorted(str(row["state_id"]) for row in reached)
+def _reached_ids(reached: frozenset[str]) -> list[str]:
+    """Return the reached ids sorted, for order-independent assertions."""
+    return sorted(reached)
 
 
 def _frontier_ids(frontier: frozenset[Any]) -> list[str]:
@@ -505,3 +505,22 @@ def test_value_string_round_trips_ladybug() -> None:
         _assert_value_round_trips(be)
     finally:
         be.close()
+
+
+def test_core_unit_of_work_groups_operations(backend: BackendPort) -> None:
+    """Operations run inside ``MemoryCore.unit_of_work`` commit together, on both backends."""
+    core = MemoryCore(backend)
+    with core.unit_of_work():
+        core.revise("s", "a", 1, uuid.uuid7())
+        core.revise("s", "b", 2, uuid.uuid7())
+    assert [state.belief_id for state in core.query_scope("s", BeliefFilter())] == ["a", "b"]
+
+
+def test_core_unit_of_work_rolls_back_every_grouped_operation(backend: BackendPort) -> None:
+    """A group that fails leaves none of its operations behind, on both backends."""
+    core = MemoryCore(backend)
+    with pytest.raises(RuntimeError, match="boom"), core.unit_of_work():
+        core.revise("s", "a", 1, uuid.uuid7())
+        core.revise("s", "b", 2, uuid.uuid7())
+        raise RuntimeError("boom")
+    assert core.query_scope("s", BeliefFilter()) == []
