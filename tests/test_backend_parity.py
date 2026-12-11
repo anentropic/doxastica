@@ -71,9 +71,9 @@ def _belief(backend: BackendPort, belief_id: str, **props: Any) -> None:
     backend.upsert_node("Belief", belief_id, {"belief_id": belief_id, **props})
 
 
-def _reached_ids(reached: list[dict[str, Any]]) -> list[str]:
-    """Normalize a ``reached`` row list to a sorted list of ``str`` state_ids (order-agnostic)."""
-    return sorted(str(row["state_id"]) for row in reached)
+def _reached_ids(reached: frozenset[str]) -> list[str]:
+    """Return the reached ids sorted, for order-independent assertions."""
+    return sorted(reached)
 
 
 def _frontier_ids(frontier: frozenset[Any]) -> list[str]:

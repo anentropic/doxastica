@@ -403,7 +403,7 @@ class LadybugBackend:
         edge_types: frozenset[EdgeType | str],
         max_depth: int | None,
         direction: Literal["in", "out"] = "out",
-    ) -> tuple[list[dict[str, Any]], frozenset[UUID | str]]:
+    ) -> tuple[frozenset[str], frozenset[str]]:
         """
         The single graph-walk primitive — the SC4 resolution, in ONE query (BACK-02 / SC4).
 
@@ -475,10 +475,7 @@ class LadybugBackend:
                     )
                 )
             )
-            frontier_zero: frozenset[UUID | str] = (
-                frozenset({str(start)}) if has_neighbour_edge else frozenset()
-            )
-            return [], frontier_zero
+            return frozenset(), frozenset({str(start)}) if has_neighbour_edge else frozenset()
         # WR-01: read the BeliefState PK from `_PK_BY_LABEL` (the SINGLE source of truth) rather
         # than hardcoding the literal `state_id`, matching the max_depth=0 fast-path above and the
         # CR-01 discipline — so a future PK rename in `_PK_BY_LABEL`/DDL stays in lockstep with the
@@ -534,8 +531,8 @@ class LadybugBackend:
                 f"({_DEPTH_CEILING}); the cascade exceeds the adapter's unbounded-walk limit and "
                 "cannot be reported as a complete closure (pass an explicit max_depth to bound it)"
             )
-        reached = [{"state_id": r["state_id"]} for r in rows]
-        frontier: frozenset[UUID | str] = frozenset(r["state_id"] for r in rows if r["at_frontier"])
+        reached = frozenset(str(r["state_id"]) for r in rows)
+        frontier = frozenset(str(r["state_id"]) for r in rows if r["at_frontier"])
         return reached, frontier
 
     @contextlib.contextmanager

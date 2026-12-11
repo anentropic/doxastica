@@ -530,7 +530,7 @@ class MemoryCore:
         # `reached` set is consistent with the `frontier` the traverse derived (no interleaved
         # write).
         with self._backend.unit_of_work():
-            reached_rows, frontier = self._backend.traverse(
+            reached, frontier = self._backend.traverse(
                 str(belief_state_id),  # stringify to match the stored STRING PKs
                 _CASCADE_EDGE_TYPES,  # D-03 — SUPERSEDES excluded by construction
                 depth,  # depth=None ⇒ full closure, empty frontier (D-02)
@@ -539,16 +539,14 @@ class MemoryCore:
             # close the hydration gap (Option A): re-fetch full props per reached state_id, then
             # _hydrate — both backends agree because match_nodes props are already parity-tested.
             props: list[dict[str, Any]] = []
-            for row in reached_rows:
-                fetched = self._backend.match_nodes(
-                    "BeliefState", {"state_id": str(row["state_id"])}
-                )
+            for state_id in reached:
+                fetched = self._backend.match_nodes("BeliefState", {"state_id": state_id})
                 # IN-01: traverse only reaches REAL nodes via REAL edges, so an empty re-fetch is
                 # a reached/store divergence (the parity invariant the hydration guard exists to
                 # protect) — fail loud rather than silently dropping it and hiding the breach.
                 if not fetched:
                     raise RuntimeError(
-                        f"reached state_id {row['state_id']!r} has no stored BeliefState node "
+                        f"reached state_id {state_id!r} has no stored BeliefState node "
                         "(reached/store divergence)"
                     )
                 props.append(fetched[0])
@@ -558,7 +556,7 @@ class MemoryCore:
         # str→UUID boundary, identical to pydantic's seam coercion on the hydrated reached states.
         return ImpactResult(
             reached=tuple(self._hydrate(p) for p in props),  # excludes start X (D-02)
-            frontier=frozenset(uuid.UUID(str(f)) for f in frontier),
+            frontier=frozenset(uuid.UUID(state_id) for state_id in frontier),
             truncated=len(frontier) > 0,  # D-02 derivation
         )
 

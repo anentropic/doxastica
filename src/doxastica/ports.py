@@ -99,13 +99,14 @@ class BackendPort(Protocol):
         edge_types: frozenset[EdgeType | str],
         max_depth: int | None,
         direction: Literal["in", "out"] = "out",
-    ) -> tuple[list[dict[str, Any]], frozenset[UUID | str]]:
+    ) -> tuple[frozenset[str], frozenset[str]]:
         """
         The single generic graph-walk primitive — returns ``(reached, frontier)``.
 
-        Follows only ``edge_types`` from ``start``, returning the de-duplicated, cycle-safe
-        set of reachable nodes (``reached``) plus the ``frontier`` of nodes left unexpanded
-        when ``max_depth`` is reached. ``max_depth=None`` ⇒ full transitive closure with an
+        Follows only ``edge_types`` from ``start``, returning the ids of the reachable nodes
+        (``reached``, excluding ``start``; cycle-safe) plus the ids on the ``frontier``: nodes
+        left unexpanded when ``max_depth`` is reached. Both are ``str`` node ids; read a node's
+        properties with ``match_nodes``. ``max_depth=None`` ⇒ full transitive closure with an
         empty frontier. ``get_impact`` and ``get_scope_at`` compose from this primitive
         (Phases 3+) — there is no separate query method.
 

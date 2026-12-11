@@ -117,7 +117,7 @@ def test_five_primitives() -> None:
     assert matched[0]["status"] == "active", "match_nodes returns the stored props (D-04)"
 
     reached, _ = be.traverse("s1", frozenset({"DEPENDS_ON"}), None)
-    assert _ids(reached) == ["s2"], f"traverse from s1 must reach s2; got {reached}"
+    assert sorted(reached) == ["s2"], f"traverse from s1 must reach s2; got {reached}"
     be.close()
 
 
@@ -134,7 +134,7 @@ def test_upsert_and_edge_idempotent() -> None:
     be.add_edge("DEPENDS_ON", "s1", "s2")
     be.add_edge("DEPENDS_ON", "s1", "s2")  # idempotent
     reached, _ = be.traverse("s1", frozenset({"DEPENDS_ON"}), None)
-    assert _ids(reached) == ["s2"], (
+    assert sorted(reached) == ["s2"], (
         f"double add_edge must not duplicate the successor; got {reached}"
     )
     be.close()
@@ -149,7 +149,7 @@ def test_traverse_cycle_safe() -> None:
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "a")  # closes the cycle
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert _ids(reached) == ["b", "c"], (
+    assert sorted(reached) == ["b", "c"], (
         f"ACYCLIC cycle traverse returns the reachable set without start; got {reached}"
     )
     assert frontier == frozenset(), "unbounded traverse has an empty frontier"
@@ -165,7 +165,7 @@ def test_traverse_unbounded_empty_frontier() -> None:
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "d")
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert _ids(reached) == ["b", "c", "d"], (
+    assert sorted(reached) == ["b", "c", "d"], (
         f"unbounded traverse must return the full closure (cap raised); got {reached}"
     )
     assert frontier == frozenset(), "unbounded traverse has an empty frontier"
@@ -181,7 +181,7 @@ def test_traverse_bounded_frontier() -> None:
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "d")
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), 2)
-    assert _ids(reached) == ["b", "c"], (
+    assert sorted(reached) == ["b", "c"], (
         f"bounded traverse returns nodes within max_depth; got {reached}"
     )
     assert frontier == frozenset({"c"}), (
@@ -226,14 +226,14 @@ def test_traverse_max_depth_zero() -> None:
     be.upsert_node("BeliefState", "b", {})
     be.add_edge("DEPENDS_ON", "a", "b")
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), 0)
-    assert reached == [], f"max_depth=0 reaches nothing; got {reached}"
+    assert reached == frozenset(), f"max_depth=0 reaches nothing; got {reached}"
     assert frontier == frozenset({"a"}), (
         f"start sits at the bound with unexpanded successor b; got {frontier}"
     )
 
     # A node with no out-edge is NOT on the max_depth=0 frontier.
     reached2, frontier2 = be.traverse("b", frozenset({"DEPENDS_ON"}), 0)
-    assert reached2 == [] and frontier2 == frozenset(), (
+    assert reached2 == frozenset() and frontier2 == frozenset(), (
         f"a node with no out-edge has empty reached+frontier at max_depth=0; "
         f"got {reached2}, {frontier2}"
     )
@@ -261,7 +261,7 @@ def test_unit_of_work_rollback() -> None:
         "writes inside a failed unit_of_work must be rolled back"
     )
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    assert reached == [], "edges written in a failed unit_of_work must be rolled back"
+    assert reached == frozenset(), "edges written in a failed unit_of_work must be rolled back"
     be.close()
 
 

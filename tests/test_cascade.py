@@ -58,9 +58,9 @@ def _both_backends() -> Iterator[tuple[str, BackendPort]]:
     yield "ladybug", LadybugBackend(conn, namespace="dx", owns_conn=True)
 
 
-def _reached_ids(reached: list[dict[str, Any]]) -> list[str]:
-    """Normalize a ``reached`` row list to a sorted list of ``str`` state_ids (order-agnostic)."""
-    return sorted(str(row["state_id"]) for row in reached)
+def _reached_ids(reached: frozenset[str]) -> list[str]:
+    """Return the reached ids sorted, for order-independent assertions."""
+    return sorted(reached)
 
 
 def _two_beliefs(core: MemoryCore) -> tuple[Any, Any]:
@@ -353,13 +353,13 @@ def test_get_impact_depth_zero_parity() -> None:
     )
 
 
-
 def test_get_impact_negative_depth_raises(backend: BackendPort) -> None:
     """A negative ``depth`` is rejected with ``ValueError`` on both backends."""
     core = MemoryCore(backend)
     states = _chain_of_dependents(core, 2)  # s0 <- s1
     with pytest.raises(ValueError, match="max_depth must be non-negative"):
         core.get_impact(states[0].state_id, -1)
+
 
 @given(depth=st.one_of(st.none(), st.integers(min_value=0, max_value=10)))
 def test_get_impact_terminates_on_cycle(depth: int | None) -> None:

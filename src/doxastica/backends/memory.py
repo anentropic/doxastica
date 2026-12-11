@@ -121,7 +121,7 @@ class InMemoryBackend:
         edge_types: frozenset[EdgeType | str],
         max_depth: int | None,
         direction: Literal["in", "out"] = "out",
-    ) -> tuple[list[dict[str, Any]], frozenset[UUID | str]]:
+    ) -> tuple[frozenset[str], frozenset[str]]:
         """
         Visited-set BFS over ``edge_types`` from ``start`` — the reference implementation.
 
@@ -143,7 +143,7 @@ class InMemoryBackend:
         if max_depth is not None and max_depth < 0:
             raise ValueError(f"max_depth must be non-negative; got {max_depth}")
         start_key = str(start)
-        reached: dict[str, dict[str, Any]] = {}
+        reached: set[str] = set()
         frontier: set[str] = set()
         seen: set[str] = {start_key}
         layer: list[tuple[str, int]] = [(start_key, 0)]
@@ -161,11 +161,11 @@ class InMemoryBackend:
                     if to_key in seen:
                         continue
                     seen.add(to_key)
-                    reached[to_key] = dict(self._node_index.get(to_key, {}))
+                    reached.add(to_key)
                     nxt.append((to_key, depth + 1))
             layer = nxt
 
-        return list(reached.values()), frozenset(frontier)
+        return frozenset(reached), frozenset(frontier)
 
     @contextlib.contextmanager
     def unit_of_work(self) -> Generator[None]:
