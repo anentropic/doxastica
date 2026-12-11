@@ -353,6 +353,14 @@ def test_get_impact_depth_zero_parity() -> None:
     )
 
 
+
+def test_get_impact_negative_depth_raises(backend: BackendPort) -> None:
+    """A negative ``depth`` is rejected with ``ValueError`` on both backends."""
+    core = MemoryCore(backend)
+    states = _chain_of_dependents(core, 2)  # s0 <- s1
+    with pytest.raises(ValueError, match="max_depth must be non-negative"):
+        core.get_impact(states[0].state_id, -1)
+
 @given(depth=st.one_of(st.none(), st.integers(min_value=0, max_value=10)))
 def test_get_impact_terminates_on_cycle(depth: int | None) -> None:
     """Mutual dependency (A<-B and B<-A) ⇒ get_impact terminates and de-dupes (cycle-safe)."""
