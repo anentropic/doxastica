@@ -140,6 +140,8 @@ class InMemoryBackend:
         # outgoing walk; a typo'd internal caller must get a signal, not a wrong-direction result.
         if direction not in ("in", "out"):
             raise ValueError(f"direction must be 'in' or 'out'; got {direction!r}")
+        if max_depth is not None and max_depth < 0:
+            raise ValueError(f"max_depth must be non-negative; got {max_depth}")
         start_key = str(start)
         reached: dict[str, dict[str, Any]] = {}
         frontier: set[str] = set()
