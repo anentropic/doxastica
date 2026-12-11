@@ -1,24 +1,13 @@
 """
-The in-memory ``BackendPort`` adapter — first-class product AND the Phase 7 oracle.
+The in-memory ``BackendPort`` adapter: the default backend and the test suite's oracle.
 
-Realizes D-05 / BACK-03: a complete :class:`doxastica.ports.BackendPort` implementation
-using the standard library plus pydantic only — zero extra runtime dependency. It ships as
-the dependency-light default backend (``pip install doxastica``) and doubles as the
-semantic ORACLE the parametrized parity suite checks the ladybug adapter against. Its
-``traverse`` is the visited-set BFS the port doc names as the reference implementation; its
-``(reached, frontier)`` semantics MUST equal the ladybug backend's exactly, or Phase 7's
-shadow-model comparison is built on sand.
+It uses only the standard library, so ``pip install doxastica`` works with no storage driver,
+and the parity tests check the Ladybug adapter against it. Its ``traverse`` is a visited-set
+breadth-first walk whose ``(reached, frontier)`` must equal the Ladybug adapter's exactly.
 
-Storage is intentionally trivial: a ``dict`` of node props keyed by ``str(node_id)`` and a
-``dict`` of per-edge-type adjacency lists. All node/edge keys are normalized via ``str(...)``
-so ``UUID`` and ``str`` ids interoperate (the port signature is ``UUID | str``).
-
-Model-blind below the model layer (D-04): every primitive returns raw ``list[dict]`` — no
-pydantic hydration happens here. ``MemoryCore`` hydrates frozen models above the port.
-
-This module holds NO AGM operation bodies (``revise`` / ``expand`` / ``contract`` are
-Phases 3-6). It is the storage mechanism only. It imports nothing from ``ladybug`` and is
-ALWAYS importable.
+Nodes are dicts of props keyed by ``str(node_id)``; edges are per-type adjacency lists. Every
+key goes through ``str(...)`` so ``UUID`` and ``str`` ids interoperate. Every primitive returns
+plain dicts and ids; ``MemoryCore`` builds the models.
 """
 
 from __future__ import annotations
@@ -36,11 +25,10 @@ if TYPE_CHECKING:
 
 class InMemoryBackend:
     """
-    Stdlib + pydantic ``BackendPort`` adapter (the oracle, D-05 / BACK-03).
+    A ``BackendPort`` held in Python dicts.
 
-    Satisfies the port structurally — it implements the five LPG primitives without
-    inheriting. Idempotent ``upsert_node`` / ``add_edge``, AND-exact ``match_nodes``,
-    cycle-safe visited-set ``traverse``, and a snapshot/restore atomic ``unit_of_work``.
+    Idempotent ``upsert_node`` and ``add_edge``, exact-match ``match_nodes``, a cycle-safe
+    breadth-first ``traverse``, and a ``unit_of_work`` that restores a snapshot on error.
     """
 
     def __init__(self) -> None:
@@ -78,17 +66,11 @@ class InMemoryBackend:
         """
         Add a typed directed edge; idempotent — a repeated edge yields exactly one.
 
-        Edge properties are NOT yet implemented (IN-01): ``props`` stays in the signature for port
-        parity, but a non-empty ``props`` is REJECTED with ``NotImplementedError`` rather than
-        silently dropped — matching the ladybug adapter so both backends fail identically on a
-        caller that expects edge properties stored.
+        Edge properties aren't stored: a non-empty ``props`` raises ``NotImplementedError``
+        rather than being dropped, as on the Ladybug adapter.
 
-        Endpoint-existence (D-07, oracle parity): the edge is laid ONLY when BOTH endpoints are
-        already known nodes. A missing endpoint is a SILENT NO-OP — no edge, no raise — exactly
-        mirroring the ladybug adapter's ``MATCH ... MERGE`` (which matches nothing, so MERGEs
-        nothing, when an endpoint row is absent). Without this guard the oracle would
-        unconditionally append a dangling adjacency entry to a phantom key, diverging from the
-        reference backend on the documented D-07 missing-endpoint behaviour.
+        The edge is laid only when both endpoints exist. A missing endpoint is a silent no-op,
+        as the Ladybug adapter's ``MATCH ... MERGE`` matches nothing and so merges nothing.
         """
         if props:
             raise NotImplementedError(
@@ -97,7 +79,7 @@ class InMemoryBackend:
         et = str(edge_type)
         src, dst = str(from_id), str(to_id)
         if src not in self._node_index or dst not in self._node_index:
-            return  # D-07: silent no-op on a missing endpoint (mirror ladybug MATCH...MERGE)
+            return  # a missing endpoint lays nothing, as on Ladybug
         adjacency = self._edges.setdefault(et, {}).setdefault(src, [])
         if dst not in adjacency:
             adjacency.append(dst)
@@ -123,21 +105,14 @@ class InMemoryBackend:
         direction: Literal["in", "out"] = "out",
     ) -> tuple[frozenset[str], frozenset[str]]:
         """
-        Visited-set BFS over ``edge_types`` from ``start`` — the reference implementation.
+        Breadth-first walk over ``edge_types`` from ``start``, as ``BackendPort.traverse``.
 
-        Returns the de-duplicated, cycle-safe set of reachable nodes (``reached``, excluding
-        ``start`` itself) plus the ``frontier``: nodes at exactly ``max_depth`` that still
-        have an unexpanded neighbour. ``max_depth=None`` ⇒ full transitive closure with an
-        empty frontier. Terminates on cycles via the ``seen`` set.
-
-        ``direction`` (D-05) selects the neighbour relation: ``"out"`` (default) walks edges
-        FROM ``start`` (successors, via :meth:`_out_edges`); ``"in"`` walks edges INTO
-        ``start`` (predecessors, via :meth:`_in_edges`) — the cascade ``get_impact`` needs.
-        The layer/frontier/seen BFS logic is otherwise direction-agnostic.
+        ``reached`` excludes ``start``; ``frontier`` holds the nodes at exactly ``max_depth``
+        that still have a neighbour. ``max_depth=None`` walks the full closure. The ``seen``
+        set makes the walk terminate on cycles. ``direction="in"`` walks predecessors instead
+        of successors; nothing else changes.
         """
-        # IN-02: make the port's MAY-raise validation surface real — an out-of-set direction
-        # (the Literal is only statically enforced) would otherwise silently fall through to the
-        # outgoing walk; a typo'd internal caller must get a signal, not a wrong-direction result.
+        # The Literal is only checked statically; anything else would walk "out".
         if direction not in ("in", "out"):
             raise ValueError(f"direction must be 'in' or 'out'; got {direction!r}")
         if max_depth is not None and max_depth < 0:
@@ -170,14 +145,11 @@ class InMemoryBackend:
     @contextlib.contextmanager
     def unit_of_work(self) -> Generator[None]:
         """
-        Atomic (all-or-nothing) write scope via snapshot/restore.
+        All-or-nothing write scope: snapshot on entry, restore it if the block raises.
 
-        Snapshots node + edge state on entry; on an exception inside the block the snapshot
-        is restored (logical rollback), so partial writes never persist. On success the
-        writes stay (no-op restore). The in-memory transaction is logical, matching the
-        ladybug adapter's ``BEGIN``/``COMMIT``/``ROLLBACK`` semantics, except that a block
-        that catches a failed statement and finishes still commits here: Ladybug may have
-        ended its transaction at the failure (see ``LadybugBackend.unit_of_work``).
+        A unit opened inside another takes its own snapshot, so an inner failure the outer
+        block catches undoes only the inner unit's writes. On Ladybug, which can't do that,
+        the outer unit then rolls back too (see ``LadybugBackend.unit_of_work``).
         """
         snapshot_nodes = deepcopy(self._nodes)
         snapshot_edges = deepcopy(self._edges)
@@ -209,11 +181,9 @@ class InMemoryBackend:
         """
         Predecessor node keys with an edge INTO ``node_key`` over any of ``edge_types``.
 
-        The mirror of :meth:`_out_edges` for ``direction="in"`` (D-05). The edge store is
-        ``edge_type -> {src -> [dst, ...]}``, so this scans each edge-type adjacency for any
-        ``src`` whose destination list contains ``node_key``. The scan is O(edges) per node —
-        acceptable per the D-05 discretion area for in-scope belief-graph sizes; no reverse
-        index is maintained (so ``_reindex`` / ``unit_of_work`` need no extension).
+        The edge store is ``edge_type -> {src -> [dst, ...]}``, so this scans every adjacency
+        list: O(edges) per node. Without a reverse index, ``unit_of_work`` has one structure
+        fewer to snapshot.
         """
         out: list[str] = []
         for edge_type in edge_types:

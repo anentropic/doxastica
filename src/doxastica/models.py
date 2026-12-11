@@ -1,24 +1,17 @@
 """
-Frozen typed value layer for the closed core-vs-extension taxonomy.
+Frozen value types for the core's closed taxonomy.
 
-These models ARE the decision-grade taxonomy whose reversal would be a rewrite.
-The closed property set is the opaque-value ACL boundary between the core and
-downstream NVM extensions: ``value`` stays ``Any`` (opaque, JSON-encoded, never
-inspected by the core) and ``source_event_id`` is a caller-supplied opaque,
-non-unique handle. No storage code, no behavior — typed, frozen, validated-at-the-seam
-value objects.
+The field sets are closed on purpose: they are the boundary between the core and the
+applications built on it. ``value`` is ``Any`` (opaque and JSON-encoded; the core never
+inspects it) and ``source_event_id`` is a caller-supplied, non-unique handle.
 
-Encodes the Phase-1 data-model decisions:
-
-- DATA-02: ``BeliefFilter`` is a *closed* typed filter over exactly four core-owned
-  fields (no free ``str`` — the injection mitigation by construction).
-- DATA-04: ``ImpactResult`` carries ``frontier`` + ``truncated`` so a bounded cascade
-  can never silently under-report.
-- DATA-05: belief states are finite explicit value objects — no deductive-closure or
-  inference machinery (enforced negatively by the closed field set).
-- DATA-06: the taxonomy is closed — ``Status`` is exactly ``{active, retracted}`` and
-  ``EdgeType`` exactly the three generic consumer-facing types; narrative/temporal/
-  epistemic concepts belong to the NVM layer, never here.
+- ``BeliefFilter`` is a closed typed filter over four core-owned fields; there is no free
+  query string to inject into.
+- ``ImpactResult`` carries ``frontier`` and ``truncated``, so a bounded cascade can't
+  silently under-report.
+- Belief states are finite, explicit values: no deductive closure or inference.
+- ``Status`` is exactly ``{active, retracted}`` and ``EdgeType`` exactly three generic edge
+  types. Application concepts (narrative, temporal, epistemic) belong to the layer above.
 """
 
 from enum import Enum, StrEnum
@@ -28,19 +21,17 @@ from uuid import UUID  # noqa: TC003  (pydantic resolves field annotations at ru
 
 from pydantic import BaseModel
 
-# The reserved world-scope id (D-02). Deliberately dunder-wrapped — chosen over a bare
-# ``"world"`` so it cannot collide with a caller-chosen scope literally named "world". This is
-# the single id for which ``get_or_create_scope`` yields ``Scope(is_world=True)``; the signature
-# ``get_or_create_scope(scope_id: str) -> Scope`` is unchanged (no ``is_world`` parameter).
+# The reserved world-scope id: the one id for which ``get_or_create_scope`` returns
+# ``Scope(is_world=True)``. Dunder-wrapped so it can't collide with a caller's scope named "world".
 WORLD_SCOPE_ID: str = "__world__"
 
 
 class Status(StrEnum):
     """
-    Belief-state status — the closed core taxonomy (DATA-06).
+    Belief-state status: exactly ``active`` and ``retracted``.
 
-    Exactly two members. ``invalidated``/``under_revision`` are NVM extensions and
-    deliberately excluded: they carry narrative meaning the core never models.
+    Richer statuses (``invalidated``, ``under_revision``) carry application meaning the core
+    doesn't model, so they belong to the layer above.
     """
 
     active = "active"
@@ -49,12 +40,9 @@ class Status(StrEnum):
 
 class EdgeType(StrEnum):
     """
-    Generic consumer-facing edge types (DATA-06).
+    The three generic edge types ``MemoryCore.add_edge`` accepts.
 
-    Exactly the three domain-agnostic types ``add_edge`` accepts. The structural
-    ``HAS_REVISION`` / ``CURRENT_STATE`` edges are deliberately NOT members (Open Q1
-    resolved: separate structural constants), so ``add_edge`` cannot accept a
-    structural edge.
+    The core's structural ``HAS_REVISION`` edge is not a member, so a caller can't lay one.
     """
 
     SUPERSEDES = "SUPERSEDES"
@@ -65,22 +53,15 @@ class EdgeType(StrEnum):
 @total_ordering
 class Stance(Enum):
     """
-    The canonical ordinal epistemic taxonomy (STANCE-01).
+    How firmly a belief is held, ordered ``doubted < suspected < believed < certain``.
 
-    A *total order* ``doubted < suspected < believed < certain``. Comparison is the ONLY
-    operation over the type: ``+`` / ``*`` / cross-type ``<`` each raise ``TypeError`` at
-    the type level (STANCE-06). It is a plain ``Enum`` (NOT ``IntEnum`` / ``StrEnum``) so no
-    numeric or string protocol leaks in — the integer ``.value`` is the rank, used ONLY
-    inside ``__lt__`` and NEVER exposed as an operable number. ``functools.total_ordering``
-    synthesizes ``>`` / ``>=`` / ``<=`` from the single ``__lt__`` (which returns
-    ``NotImplemented`` for a non-``Stance`` operand, so Python raises ``TypeError`` on a
-    cross-type comparison rather than coercing).
+    Comparison is the only operation: arithmetic and comparison with another type raise
+    ``TypeError``. It is a plain ``Enum`` rather than an ``IntEnum`` so the integer rank in
+    ``.value`` can't be used as a number. ``functools.total_ordering`` derives ``>``, ``>=``
+    and ``<=`` from ``__lt__``.
 
-    Serialization discipline (the load-bearing trap): serialized as its ``.name`` token
-    (``"certain"`` — a legible, STRING-column-safe wire form), and hydrated via
-    ``Stance[token]`` (name-lookup), NEVER ``Stance(token)`` (value-lookup would fail on the
-    token because ``.value`` is the integer rank). The first *ordered* enum in the codebase;
-    ``Status`` / ``EdgeType`` stay unordered ``StrEnum``s.
+    A stance is stored as its ``.name`` (``"certain"``) and read back with ``Stance[name]``,
+    never ``Stance(name)``: ``.value`` is the rank, so a value lookup on the name fails.
     """
 
     doubted = 0
@@ -89,10 +70,7 @@ class Stance(Enum):
     certain = 3
 
     def __lt__(self, other: object) -> bool:
-        # isinstance narrows for basedpyright-strict and is exactly equivalent to an
-        # ``is``-class check here: an ``Enum`` with members cannot be subclassed, so there is
-        # no subclass to admit. A non-``Stance`` operand yields ``NotImplemented`` so Python
-        # raises ``TypeError`` on a cross-type comparison (STANCE-06) rather than coercing.
+        # NotImplemented for another type makes Python raise TypeError rather than coerce.
         if isinstance(other, Stance):
             return self.value < other.value
         return NotImplemented
@@ -102,9 +80,8 @@ class Scope(BaseModel, frozen=True, extra="forbid"):
     """
     A named belief-holder.
 
-    ``is_world`` flags the privileged world scope; enforcement (world-scope
-    ``contract()`` is an error) lands in Phase 3 — Phase 1 only ensures the model
-    does not preclude a privileged world scope.
+    ``is_world`` marks the privileged world scope (``WORLD_SCOPE_ID``), on which ``contract()``
+    raises ``WorldScopeContractionError``.
     """
 
     scope_id: str
@@ -119,16 +96,12 @@ class Belief(BaseModel, frozen=True, extra="forbid"):
 
 class BeliefState(BaseModel, frozen=True, extra="forbid"):
     """
-    An immutable, append-only revision of a belief.
+    One immutable revision of a belief in a scope.
 
-    Carries EXACTLY the closed seven-field set — the DATA-05/DATA-06 boundary. No
-    provenance/temporal fields: those live in the opaque ``value`` or on downstream NVM
-    labels. ``state_id`` is the core-minted UUID7 primary-key handle; ``source_event_id``
-    is a caller-supplied opaque, non-unique handle; ``value`` is opaque (the core never
-    inspects it); ``stance`` is the required ordinal epistemic taxonomy (STANCE-01/02) —
-    REQUIRED with no model-level default (D-01: the ``certain`` default lives on the
-    ``revise`` / ``expand`` API surface, and ``_hydrate`` always supplies it on read, so
-    every construction path sets it explicitly).
+    ``state_id`` is a UUID7 the core mints; ``source_event_id`` is the caller's opaque,
+    non-unique event handle; ``value`` is opaque to the core. Provenance and time belong in
+    ``value`` or in the application's own data. ``stance`` has no default here: the
+    ``Stance.certain`` default is on ``revise`` and ``expand``.
     """
 
     state_id: UUID
@@ -142,11 +115,11 @@ class BeliefState(BaseModel, frozen=True, extra="forbid"):
 
 class BeliefFilter(BaseModel, frozen=True, extra="forbid"):
     """
-    A closed, AND-combined typed filter over core-owned fields (DATA-02).
+    A filter over core-owned fields; every field set must match.
 
-    Exactly four fields, all defaulting to ``None`` (``None`` = unconstrained). There
-    is no free ``str`` and no arbitrary-property predicate: the model makes a
-    triple-structure leak or query injection unrepresentable.
+    ``None`` leaves a field unconstrained. There is no free query string and no
+    arbitrary-property predicate, so neither query injection nor the backend's storage
+    layout can reach through it.
     """
 
     belief_ids: frozenset[str] | None = None
@@ -157,11 +130,11 @@ class BeliefFilter(BaseModel, frozen=True, extra="forbid"):
 
 class ImpactResult(BaseModel, frozen=True, extra="forbid"):
     """
-    A bounded-cascade result that never silently under-reports (DATA-04).
+    The result of ``get_impact``: what was reached, and where a depth bound stopped the walk.
 
-    ``frontier`` holds the boundary ``state_id`` handles left unexpanded (empty when
-    the traversal ran to completion); ``truncated`` is ``True`` exactly when the depth
-    bound stopped the walk early.
+    ``frontier`` holds the ``state_id`` of each state at the depth bound that still has
+    unexpanded dependents (the start itself when ``depth=0``); it is empty when the walk ran to
+    completion. ``truncated`` is ``True`` exactly when ``frontier`` is non-empty.
     """
 
     reached: tuple[BeliefState, ...]

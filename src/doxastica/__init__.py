@@ -1,4 +1,4 @@
-"""Graph-native AGM belief-revision core (Kumiho M0)."""
+"""Graph-native AGM belief-revision core, after the Kumiho architecture."""
 
 from doxastica.backends.memory import InMemoryBackend
 from doxastica.core import MemoryCore

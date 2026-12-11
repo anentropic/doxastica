@@ -1,36 +1,25 @@
 """
-The public ``BeliefStore`` seam (the structural NVM-core ``typing.Protocol``).
+The public ``BeliefStore`` seam: the ``typing.Protocol`` consumers code against.
 
-This is the structural ``typing.Protocol`` NVM (and any other consumer) codes against.
+This module is backend-blind: it imports only ``typing``, ``uuid`` and ``doxastica.models``,
+and never ``ladybug``, so no storage dialect or layout leaks across the seam.
+``tests/test_import_purity.py`` enforces that with an AST scan.
 
-This module is the contract boundary and it is deliberately *backend-blind*: it imports
-ONLY ``typing``, ``uuid`` and ``doxastica.models``. It MUST NEVER ``import ladybug`` —
-the storage dialect, topology, or triple-structure of the backend must not leak across
-this seam (DATA-01). That rule is not a review note: it is mechanically enforced by
-``tests/test_import_purity.py`` (an AST scan), so a ``ladybug`` import here is a build
-failure.
+Two choices in the signatures:
 
-Two locked refinements over the recovered NVM sketch are encoded in the signatures and
-must not regress:
-
-- DATA-02: ``query_scope`` accepts a CLOSED ``BeliefFilter``, never a free ``str``. A free
-  query string was the #1 injection / triple-leak risk; the typed filter makes it
-  unrepresentable at the seam.
-- DATA-04: ``get_impact`` returns an ``ImpactResult`` (carrying ``frontier`` + ``truncated``
-  so a bounded cascade can never silently under-report) with ``depth: int | None = None``
-  defaulting to an unbounded walk — not a bare ``list`` and not a magic ``depth=5``.
-
-Pure interface; no behavior, no storage code.
+- ``query_scope`` takes a closed ``BeliefFilter``, never a free query string, so there is no
+  query to inject into.
+- ``get_impact`` returns an ``ImpactResult`` carrying ``frontier`` and ``truncated``, so a
+  bounded cascade can't silently under-report, and ``depth=None`` by default walks the whole
+  cascade.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-# Runtime import (models only — never the driver, so import-purity holds): ``Stance`` is needed
-# at runtime, not just for typing, because it supplies the ``stance=Stance.certain`` DEFAULT VALUE
-# on ``revise`` / ``expand`` — a default expression is evaluated at class-definition time even under
-# ``from __future__ import annotations`` (which only defers the annotation, not the default).
+# A runtime import: ``Stance.certain`` is a default value on ``revise`` and ``expand``, and
+# defaults are evaluated even under ``from __future__ import annotations``.
 from doxastica.models import Stance
 
 if TYPE_CHECKING:
@@ -51,15 +40,15 @@ class BeliefStore(Protocol):
 
     Implementers need not inherit; satisfying the method signatures is enough.
 
-    UUID7 ordering contract (DATA-03)
-    ---------------------------------
-    Belief states expose a *total, deterministic* order keyed on
+    Ordering
+    --------
+    Belief states have a *total, deterministic* order keyed on
     ``(source_event_id byte-order, state_id tiebreak)``:
 
     - The primary key is the caller-supplied ``source_event_id`` compared in big-endian
       byte order (UUID7 is time-ordered by construction, RFC 9562 section 5.7).
     - When two states share a ``source_event_id`` — callers may collide intra-millisecond
-      because intra-ms monotonicity is NOT demanded of the caller — the core-minted
+      because intra-ms monotonicity is not demanded of the caller — the core-minted
       ``state_id`` breaks the tie. Because ``state_id`` is minted write-monotonically by the
       core, the tiebreak reflects true insertion order.
 
@@ -82,7 +71,7 @@ class BeliefStore(Protocol):
         source_event_id: UUID,
         stance: Stance = Stance.certain,
     ) -> BeliefState:
-        """AGM revision: append a new current ``BeliefState`` for ``belief_id`` (STANCE-03)."""
+        """AGM revision: append a new current ``BeliefState`` for ``belief_id``."""
         ...
 
     def expand(
@@ -93,7 +82,7 @@ class BeliefStore(Protocol):
         source_event_id: UUID,
         stance: Stance = Stance.certain,
     ) -> BeliefState:
-        """AGM expansion: append a ``BeliefState`` without consistency enforcement (STANCE-03)."""
+        """AGM expansion: append a ``BeliefState`` without consistency enforcement."""
         ...
 
     def contract(
@@ -123,7 +112,7 @@ class BeliefStore(Protocol):
         include_retracted: bool = False,
     ) -> list[BeliefState]:
         """
-        Return the belief states in ``scope_id`` matching ``belief_filter`` (DATA-02).
+        Return the current belief states in ``scope_id`` matching ``belief_filter``.
 
         ``belief_filter`` is a closed, AND-combined ``BeliefFilter`` — never a free query
         string.
@@ -142,7 +131,7 @@ class BeliefStore(Protocol):
         depth: int | None = None,
     ) -> ImpactResult:
         """
-        Return the dependency cascade reachable from ``belief_state_id`` (DATA-04).
+        Return the states that depend, directly or transitively, on ``belief_state_id``.
 
         ``depth=None`` (the default) walks to full closure; a finite ``depth`` bounds the
         walk and the returned ``ImpactResult.frontier`` / ``truncated`` report exactly what
@@ -152,7 +141,7 @@ class BeliefStore(Protocol):
 
     # --- History ------------------------------------------------------------
     def get_revision_chain(self, belief_id: str) -> list[BeliefState]:
-        """Return every revision of ``belief_id`` in ordering-contract order (DATA-03)."""
+        """Return every revision of ``belief_id``, across scopes, in the order described above."""
         ...
 
     def get_scope_at(
@@ -166,7 +155,7 @@ class BeliefStore(Protocol):
         The as-of cut uses the UUID7 ordering contract documented on this class: states are
         ordered by ``(source_event_id byte-order, state_id tiebreak)``, giving a total
         deterministic order even when caller ``source_event_id`` values collide
-        intra-millisecond (intra-ms monotonicity is NOT demanded of the caller, RFC 9562
+        intra-millisecond (intra-ms monotonicity is not demanded of the caller, RFC 9562
         section 5.7). The core-minted ``state_id`` is write-monotonic, so the tiebreak
         reflects true insertion order.
         """
