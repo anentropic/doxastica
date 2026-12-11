@@ -34,6 +34,19 @@ if TYPE_CHECKING:
     from doxastica.models import EdgeType
 
 
+EDGE_ENDPOINTS: dict[str, tuple[str, str]] = {
+    "HAS_REVISION": ("Belief", "BeliefState"),
+    "SUPERSEDES": ("BeliefState", "BeliefState"),
+    "DEPENDS_ON": ("BeliefState", "BeliefState"),
+    "DERIVED_FROM": ("BeliefState", "BeliefState"),
+}
+"""
+Edge type -> the (from, to) node labels it joins: the graph schema every backend holds.
+
+``add_edge`` lays an edge only between nodes of these labels, and refuses any other type.
+"""
+
+
 class BackendPort(Protocol):
     """
     The graph primitives a storage backend implements (structural typing).

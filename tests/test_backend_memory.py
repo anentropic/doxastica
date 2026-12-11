@@ -42,8 +42,8 @@ def test_upsert_node_is_idempotent() -> None:
 def test_add_edge_is_idempotent() -> None:
     """Adding the same (edge_type, from, to) twice yields one edge (BACK-03)."""
     be = InMemoryBackend()
-    be.upsert_node("Belief", "a", {"id": "a"})
-    be.upsert_node("Belief", "b", {"id": "b"})
+    be.upsert_node("BeliefState", "a", {"id": "a"})
+    be.upsert_node("BeliefState", "b", {"id": "b"})
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("DEPENDS_ON", "a", "b")
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
@@ -75,7 +75,7 @@ def test_traverse_is_cycle_safe() -> None:
     """``traverse`` terminates on a 3-node cycle, de-duplicating the reachable set (D-05)."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c"):
-        be.upsert_node("Belief", nid, {"id": nid})
+        be.upsert_node("BeliefState", nid, {"id": nid})
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "a")  # closes the cycle
@@ -90,7 +90,7 @@ def test_traverse_unbounded_empty_frontier() -> None:
     """``max_depth=None`` returns the full closure with an EMPTY frontier (D-05)."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c", "d"):
-        be.upsert_node("Belief", nid, {"id": nid})
+        be.upsert_node("BeliefState", nid, {"id": nid})
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "d")
@@ -103,7 +103,7 @@ def test_traverse_bounded_frontier() -> None:
     """Finite ``max_depth`` returns nodes within depth + the boundary frontier (D-05)."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c", "d"):
-        be.upsert_node("Belief", nid, {"id": nid})
+        be.upsert_node("BeliefState", nid, {"id": nid})
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("DEPENDS_ON", "b", "c")
     be.add_edge("DEPENDS_ON", "c", "d")
@@ -120,7 +120,7 @@ def test_traverse_follows_only_named_edge_types() -> None:
     """``traverse`` follows only the requested ``edge_types`` (D-05)."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c"):
-        be.upsert_node("Belief", nid, {"id": nid})
+        be.upsert_node("BeliefState", nid, {"id": nid})
     be.add_edge("DEPENDS_ON", "a", "b")
     be.add_edge("SUPERSEDES", "a", "c")
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
@@ -130,12 +130,12 @@ def test_traverse_follows_only_named_edge_types() -> None:
 def test_unit_of_work_rolls_back_on_error() -> None:
     """``unit_of_work`` restores the snapshot when the block raises (BACK-03)."""
     be = InMemoryBackend()
-    be.upsert_node("Belief", "a", {"id": "a"})
+    be.upsert_node("BeliefState", "a", {"id": "a"})
     with pytest.raises(RuntimeError), be.unit_of_work():
-        be.upsert_node("Belief", "b", {"id": "b"})
+        be.upsert_node("BeliefState", "b", {"id": "b"})
         be.add_edge("DEPENDS_ON", "a", "b")
         raise RuntimeError("boom")
-    assert [_value(r) for r in be.match_nodes("Belief", {})] == ["a"], (
+    assert [_value(r) for r in be.match_nodes("BeliefState", {})] == ["a"], (
         "writes inside a failed unit_of_work must be rolled back"
     )
     reached, _ = be.traverse("a", frozenset({"DEPENDS_ON"}), None)

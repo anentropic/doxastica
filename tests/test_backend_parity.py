@@ -542,7 +542,9 @@ def test_an_edge_joins_only_nodes_of_its_endpoint_labels(backend: BackendPort) -
             reached, _ = backend.traverse(
                 start, frozenset({_DEPENDS_ON}), None, direction=direction
             )
-            assert reached == frozenset(), f"no edge was laid; {start} {direction} reached {reached}"
+            assert reached == frozenset(), (
+                f"no edge was laid; {start} {direction} reached {reached}"
+            )
     _node(backend, "shared")
     backend.add_edge(_DEPENDS_ON, "shared", "state")
     reached, _ = backend.traverse("shared", frozenset({_DEPENDS_ON}), None)

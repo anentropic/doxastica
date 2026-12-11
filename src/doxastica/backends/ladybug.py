@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from doxastica import errors
+from doxastica.ports import EDGE_ENDPOINTS
 
 try:
     import ladybug as lb
@@ -87,14 +88,13 @@ _OPEN: weakref.WeakKeyDictionary[lb.Connection, _Transaction] = weakref.WeakKeyD
 # two can't diverge.
 _PK_BY_LABEL = {"Scope": "scope_id", "Belief": "belief_id", "BeliefState": "state_id"}
 
-# Edge type -> (FROM label, TO label). HAS_REVISION runs from a Belief to a BeliefState; the
-# other edge types join two BeliefStates.
-_EDGE_ENDPOINTS = {
-    "HAS_REVISION": ("Belief", "BeliefState"),
-    "SUPERSEDES": ("BeliefState", "BeliefState"),
-    "DEPENDS_ON": ("BeliefState", "BeliefState"),
-    "DERIVED_FROM": ("BeliefState", "BeliefState"),
-}
+
+def _endpoints(edge_type: EdgeType | str) -> tuple[str, str]:
+    """The labels ``edge_type`` joins; ``ValueError`` for a type the schema has no table for."""
+    try:
+        return EDGE_ENDPOINTS[str(edge_type)]
+    except KeyError:
+        raise ValueError(f"unknown edge type: {edge_type!r}") from None
 
 
 def _validate_namespace(ns: str) -> None:
@@ -254,9 +254,10 @@ class LadybugBackend:
         """
         Add a typed directed edge; idempotent, so a repeated edge yields exactly one.
 
-        Matches both endpoints, with the labels ``_EDGE_ENDPOINTS`` gives for the edge type,
-        then ``MERGE (a)-[:{ns}_{edge_type}]->(b)``. A missing endpoint matches nothing, so no
-        edge is laid and nothing is raised.
+        Matches both endpoints, with the labels :data:`~doxastica.ports.EDGE_ENDPOINTS` gives
+        for the edge type, then ``MERGE (a)-[:{ns}_{edge_type}]->(b)``. A missing endpoint
+        matches nothing, so no edge is laid and nothing is raised. An edge type the schema
+        has no table for raises ``ValueError``.
 
         Edge properties aren't stored: a non-empty ``props`` raises ``NotImplementedError``
         rather than being dropped.
@@ -265,7 +266,7 @@ class LadybugBackend:
             raise NotImplementedError(
                 "add_edge does not yet store edge properties; got non-empty props"
             )
-        from_label, to_label = _EDGE_ENDPOINTS[str(edge_type)]
+        from_label, to_label = _endpoints(edge_type)
         rel = f"{self._ns}_{edge_type}"
         a_node = f"{self._ns}_{from_label}"
         b_node = f"{self._ns}_{to_label}"
@@ -339,7 +340,7 @@ class LadybugBackend:
         if not edge_types:  # would compile to the malformed pattern `[:* ...]`
             raise ValueError("traverse requires at least one edge type")
         for edge_type in edge_types:
-            if str(edge_type) not in _EDGE_ENDPOINTS:
+            if str(edge_type) not in EDGE_ENDPOINTS:
                 raise ValueError(f"unknown edge type for traverse: {edge_type!r}")
         rels = "|".join(f"{ns}_{edge_type}" for edge_type in edge_types)
         node = f"{ns}_BeliefState"
@@ -357,7 +358,8 @@ class LadybugBackend:
             )
             return frozenset(), frozenset({str(start)}) if has_neighbour else frozenset()
         cypher = (
-            f"MATCH p=(a:{node} {{{pk}: $start}}){lhs}[:{rels}* SHORTEST 1..{bound}]{rhs}(b:{node}) "
+            f"MATCH p=(a:{node} {{{pk}: $start}})"
+            f"{lhs}[:{rels}* SHORTEST 1..{bound}]{rhs}(b:{node}) "
             f"WHERE b.{pk} <> $start "
             f"WITH b, min(length(p)) AS d "
             f"RETURN b.{pk} AS state_id, d, "

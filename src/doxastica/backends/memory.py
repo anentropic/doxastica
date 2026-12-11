@@ -16,6 +16,8 @@ import contextlib
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Literal
 
+from doxastica.ports import EDGE_ENDPOINTS
+
 if TYPE_CHECKING:
     from collections.abc import Generator
     from uuid import UUID
@@ -36,8 +38,6 @@ class InMemoryBackend:
         self._nodes: dict[str, dict[str, dict[str, Any]]] = {}
         # edge type (str) -> { str(from_id) -> list[str(to_id)] } adjacency.
         self._edges: dict[str, dict[str, list[str]]] = {}
-        # str(node_id) -> the original node props (label-agnostic lookup for traverse).
-        self._node_index: dict[str, dict[str, Any]] = {}
 
     def upsert_node(
         self,
@@ -52,7 +52,6 @@ class InMemoryBackend:
         if existing is None:
             stored: dict[str, Any] = dict(props)
             bucket[key] = stored
-            self._node_index[key] = stored
         else:
             existing.update(props)  # SET-style merge on re-upsert.
 
@@ -69,16 +68,22 @@ class InMemoryBackend:
         Edge properties aren't stored: a non-empty ``props`` raises ``NotImplementedError``
         rather than being dropped, as on the Ladybug adapter.
 
-        The edge is laid only when both endpoints exist. A missing endpoint is a silent no-op,
-        as the Ladybug adapter's ``MATCH ... MERGE`` matches nothing and so merges nothing.
+        The edge is laid only when both endpoints exist under the labels
+        :data:`~doxastica.ports.EDGE_ENDPOINTS` gives for its type, so a node of another label
+        that shares an endpoint's id is not one. A missing endpoint is a silent no-op, as the
+        Ladybug adapter's ``MATCH ... MERGE`` matches nothing and so merges nothing. An edge
+        type the schema doesn't hold raises ``ValueError``, as on Ladybug.
         """
         if props:
             raise NotImplementedError(
                 "add_edge does not yet store edge properties; got non-empty props"
             )
         et = str(edge_type)
+        if et not in EDGE_ENDPOINTS:
+            raise ValueError(f"unknown edge type: {edge_type!r}")
+        from_label, to_label = EDGE_ENDPOINTS[et]
         src, dst = str(from_id), str(to_id)
-        if src not in self._node_index or dst not in self._node_index:
+        if src not in self._nodes.get(from_label, {}) or dst not in self._nodes.get(to_label, {}):
             return  # a missing endpoint lays nothing, as on Ladybug
         adjacency = self._edges.setdefault(et, {}).setdefault(src, [])
         if dst not in adjacency:
@@ -158,7 +163,6 @@ class InMemoryBackend:
         except BaseException:
             self._nodes = snapshot_nodes
             self._edges = snapshot_edges
-            self._reindex()
             raise
 
     def _out_edges(
@@ -192,9 +196,3 @@ class InMemoryBackend:
                 if node_key in dsts:
                     out.append(src)
         return out
-
-    def _reindex(self) -> None:
-        """Rebuild the label-agnostic node index after a snapshot restore."""
-        self._node_index = {
-            key: props for bucket in self._nodes.values() for key, props in bucket.items()
-        }
