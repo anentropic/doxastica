@@ -524,3 +524,34 @@ def test_core_unit_of_work_rolls_back_every_grouped_operation(backend: BackendPo
         core.revise("s", "b", 2, uuid.uuid7())
         raise RuntimeError("boom")
     assert core.query_scope("s", BeliefFilter()) == []
+
+
+def test_an_edge_joins_only_nodes_of_its_endpoint_labels(backend: BackendPort) -> None:
+    """
+    ``add_edge`` lays an edge only between nodes of the labels its type joins, on both backends.
+
+    A ``Belief`` and a ``BeliefState`` may share an id string, so a ``BeliefState`` edge from
+    an id that only a ``Belief`` holds has no endpoint, and lays nothing.
+    """
+    _belief(backend, "shared")
+    _node(backend, "state")
+    backend.add_edge(_DEPENDS_ON, "shared", "state")
+    backend.add_edge(_DEPENDS_ON, "state", "shared")
+    for start in ("shared", "state"):
+        for direction in ("out", "in"):
+            reached, _ = backend.traverse(
+                start, frozenset({_DEPENDS_ON}), None, direction=direction
+            )
+            assert reached == frozenset(), f"no edge was laid; {start} {direction} reached {reached}"
+    _node(backend, "shared")
+    backend.add_edge(_DEPENDS_ON, "shared", "state")
+    reached, _ = backend.traverse("shared", frozenset({_DEPENDS_ON}), None)
+    assert reached == frozenset({"state"}), "the state with that id is an endpoint"
+
+
+def test_add_edge_rejects_an_unknown_edge_type(backend: BackendPort) -> None:
+    """Both backends refuse an edge type the schema has no table for, rather than diverge."""
+    _node(backend, "a")
+    _node(backend, "b")
+    with pytest.raises(ValueError, match="unknown edge type"):
+        backend.add_edge("KNOWS", "a", "b")
