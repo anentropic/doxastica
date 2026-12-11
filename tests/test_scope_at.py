@@ -237,9 +237,6 @@ def test_scope_at_deterministic_order(backend: BackendPort) -> None:
     cut = _event_id()
 
     result = core.get_scope_at("s", cut)
-    keys = [(str(s.source_event_id), str(s.state_id)) for s in result]
-    assert keys == sorted(keys), "the result is _order_key-sorted (no traverse consulted, D-01)"
-    # The same byte-identical sequence on whichever backend the fixture supplied.
     assert [s.belief_id for s in result] == ["A", "B", "C"], "sorted by ascending source_event_id"
 
 

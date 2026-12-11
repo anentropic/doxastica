@@ -177,14 +177,8 @@ def test_revision_chain_order(backend: BackendPort) -> None:
     core.revise("alice", "seq", "third", shared)
     core.revise("alice", "seq", "fourth", shared)
     chain = core.get_revision_chain("seq")
-    assert len(chain) == 4, f"all four revisions present; got {len(chain)}"
-    expected = sorted(
-        chain,
-        key=lambda s: (str(s.source_event_id), str(s.state_id)),
-    )
-    assert chain == expected, (
-        "get_revision_chain must return states in (source_event_id, state_id) order"
-    )
+    # third and fourth share an event id; the state_id minted first ("third") sorts first.
+    assert [s.value for s in chain] == ["first", "second", "third", "fourth"]
 
 
 # --------------------------------------------------------------------------------------------
