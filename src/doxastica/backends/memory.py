@@ -16,7 +16,7 @@ import contextlib
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Literal
 
-from doxastica.ports import EDGE_ENDPOINTS
+from doxastica.ports import edge_endpoints
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -79,9 +79,7 @@ class InMemoryBackend:
                 "add_edge does not yet store edge properties; got non-empty props"
             )
         et = str(edge_type)
-        if et not in EDGE_ENDPOINTS:
-            raise ValueError(f"unknown edge type: {edge_type!r}")
-        from_label, to_label = EDGE_ENDPOINTS[et]
+        from_label, to_label = edge_endpoints(edge_type)
         src, dst = str(from_id), str(to_id)
         if src not in self._nodes.get(from_label, {}) or dst not in self._nodes.get(to_label, {}):
             return  # a missing endpoint lays nothing, as on Ladybug

@@ -47,6 +47,19 @@ Edge type -> the (from, to) node labels it joins: the graph schema every backend
 """
 
 
+def edge_endpoints(edge_type: EdgeType | str) -> tuple[str, str]:
+    """
+    The ``(from, to)`` labels ``edge_type`` joins, from :data:`EDGE_ENDPOINTS`.
+
+    Raises:
+        ValueError: the schema holds no edge type ``edge_type``.
+    """
+    try:
+        return EDGE_ENDPOINTS[str(edge_type)]
+    except KeyError:
+        raise ValueError(f"unknown edge type: {edge_type!r}") from None
+
+
 class BackendPort(Protocol):
     """
     The graph primitives a storage backend implements (structural typing).
@@ -73,7 +86,13 @@ class BackendPort(Protocol):
         to_id: UUID | str,
         props: dict[str, Any] | None = None,
     ) -> None:
-        """Add a typed directed edge; append-only in practice (the core never deletes)."""
+        """
+        Add a typed directed edge; idempotent, and append-only in practice.
+
+        The edge is laid only when ``from_id`` and ``to_id`` name nodes of the labels
+        :data:`EDGE_ENDPOINTS` gives for ``edge_type``; otherwise nothing is laid and nothing
+        is raised. An edge type outside :data:`EDGE_ENDPOINTS` raises ``ValueError``.
+        """
         ...
 
     def match_nodes(

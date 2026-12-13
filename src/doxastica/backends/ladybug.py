@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from doxastica import errors
-from doxastica.ports import EDGE_ENDPOINTS
+from doxastica.ports import EDGE_ENDPOINTS, edge_endpoints
 
 try:
     import ladybug as lb
@@ -87,14 +87,6 @@ _OPEN: weakref.WeakKeyDictionary[lb.Connection, _Transaction] = weakref.WeakKeyD
 # Label -> primary-key column, read by both the schema DDL and the upsert_node MERGE key so the
 # two can't diverge.
 _PK_BY_LABEL = {"Scope": "scope_id", "Belief": "belief_id", "BeliefState": "state_id"}
-
-
-def _endpoints(edge_type: EdgeType | str) -> tuple[str, str]:
-    """The labels ``edge_type`` joins; ``ValueError`` for a type the schema has no table for."""
-    try:
-        return EDGE_ENDPOINTS[str(edge_type)]
-    except KeyError:
-        raise ValueError(f"unknown edge type: {edge_type!r}") from None
 
 
 def _validate_namespace(ns: str) -> None:
@@ -266,7 +258,7 @@ class LadybugBackend:
             raise NotImplementedError(
                 "add_edge does not yet store edge properties; got non-empty props"
             )
-        from_label, to_label = _endpoints(edge_type)
+        from_label, to_label = edge_endpoints(edge_type)
         rel = f"{self._ns}_{edge_type}"
         a_node = f"{self._ns}_{from_label}"
         b_node = f"{self._ns}_{to_label}"
