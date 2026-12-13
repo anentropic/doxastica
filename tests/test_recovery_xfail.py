@@ -1,5 +1,5 @@
 """
-The single deliberate AGM exclusion — Recovery as a loud, named, *strict* xfail (FORMAL-04).
+The single deliberate AGM exclusion — Recovery as a loud, named, *strict* xfail.
 
 doxastica implements Hansson belief-*base* contraction (NOT closed-set AGM): the base is a
 flat set of explicit beliefs, not a logically-closed theory. AGM **Recovery**
@@ -16,14 +16,14 @@ superseded-chain semantics)"). This module records that exclusion *mechanically*
    (the drift guard). pyproject has only ``addopts = "-v"`` and NO global ``xfail_strict``,
    so ``strict=True`` MUST live on the mark itself.
 
-2. ``test_superseded_chain_replaces_recovery`` — the D-05 PASSING positives that fill
+2. ``test_superseded_chain_replaces_recovery`` — the PASSING positives that fill
    Recovery's slot: after ``contract(p)`` then ``revise(p, v')`` the chain reads
    ``active → retracted → active``, current resolves to ``v'`` (the old value is NOT
    silently restored), and the contracted state is RETAINED (append-only — nothing deleted).
 
-**Boundary (D-05 / Pitfall 5):** AGM *Recovery* (the postulate, excluded here) is DISTINCT
+**Boundary:** AGM *Recovery* (the postulate, excluded here) is DISTINCT
 from temporal *history* recoverability (the as-of scope reconstruction / revision-chain can
-reconstruct any past state — Phase 6, a separate held property). The two are never conflated:
+reconstruct any past state, a separate held property). The two are never conflated:
 no test in this module performs an as-of/time-travel scope reconstruction.
 """
 
@@ -55,9 +55,9 @@ def test_recovery_does_not_hold_for_belief_bases() -> None:
     engine REPLACES Recovery: contracting then re-asserting ``p`` does NOT restore the
     pre-contraction value; it appends a fresh active value on top of the retracted one.
 
-    Ratified counterexample base (resolves Open Q1 / Pitfall 1 — the naive ``{p, q}`` base
+    The counterexample base: the naive ``{p, q}`` base
     does NOT bite, because an independent ``q`` survives contraction of ``p`` and yields an
-    erroneous XPASS). A SINGLE belief ``p`` re-asserted at a NEW value is the honest base:
+    erroneous XPASS. A SINGLE belief ``p`` re-asserted at a NEW value is the honest base:
     ``revise(p, "v") → contract(p) → revise(p, "vprime")``. Closed-set Recovery would DEMAND
     the observed base equal the pre-contraction base ``{"p": "v"}``; the superseded chain
     correctly DENIES it (the observed base is ``{"p": "vprime"}`` — superseded content is
@@ -68,7 +68,7 @@ def test_recovery_does_not_hold_for_belief_bases() -> None:
     engine ever satisfies Recovery, this assertion PASSES → the strict xfail XPASSes → the
     suite goes RED, loudly announcing the semantics moved away from belief-base.
 
-    DISTINCT from temporal recoverability (Pitfall 5): this is the AGM Recovery *postulate*,
+    DISTINCT from temporal recoverability: this is the AGM Recovery *postulate*,
     not history replay — as-of/time-travel scope reconstruction is a SEPARATE held property
     and is NOT exercised here.
     """
@@ -90,7 +90,7 @@ def test_recovery_does_not_hold_for_belief_bases() -> None:
 
 def test_superseded_chain_replaces_recovery(backend: BackendPort) -> None:
     """
-    The D-05 superseded-chain REPLACEMENT positives (PASS on both backends — BACK-05).
+    The superseded-chain REPLACEMENT positives (PASS on both backends).
 
     In Recovery's place, the engine guarantees: after ``contract(p)`` then ``revise(p, v')``
     the cross-scope chain reads ``active(v) → retracted → active(v')``; current resolves to
@@ -100,9 +100,9 @@ def test_superseded_chain_replaces_recovery(backend: BackendPort) -> None:
 
     Runs over the ``conftest.py`` ``backend`` fixture, so it executes on BOTH backends
     (ladybug SKIPS when the driver is absent). Values are compared via the public decoded
-    surface (``BeliefState.value`` / ``query_scope`` are already decoded — DEF-02-01 codec).
+    surface (``BeliefState.value`` / ``query_scope`` are already decoded).
 
-    DISTINCT from temporal recoverability (Pitfall 5): this asserts the live superseded-chain
+    DISTINCT from temporal recoverability: this asserts the live superseded-chain
     replacement, not as-of/time-travel history replay — no as-of scope reconstruction is
     performed here.
     """

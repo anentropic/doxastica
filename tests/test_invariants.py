@@ -1,32 +1,31 @@
 """
-The Phase-3 keystone consistency check — a Hypothesis stateful proof of the spine invariants.
+A Hypothesis stateful proof of the revision spine's invariants.
 
-This is the SC3 / FORMAL-03 invariant test, REFRAMED by D-01 (03-CONTEXT.md): because current
-is DERIVED (the ordering-max active ``BeliefState`` for a ``(scope, belief)``, never a stored
-``CURRENT_STATE`` pointer), "exactly one current per belief-in-scope" is no longer an edge count
-to maintain — it is a THEOREM to verify over arbitrary append-only op sequences. A
-``RuleBasedStateMachine`` drives ``revise`` / ``expand`` / ``contract`` against a shadow-dict
-oracle and asserts two ``@invariant``s after every step:
+Because current is DERIVED (the ordering-max active ``BeliefState`` for a ``(scope, belief)``, never
+a stored ``CURRENT_STATE`` pointer), "exactly one current per belief-in-scope" is no longer an edge
+count to maintain — it is a THEOREM to verify over arbitrary append-only op sequences. A
+``RuleBasedStateMachine`` drives ``revise`` / ``expand`` / ``contract`` against a shadow-dict oracle
+and asserts two ``@invariant``s after every step:
 
-1. **Derived-current consistency (CHAIN-03 / SC3 / D-01, the keystone):** for every
+1. **Derived-current consistency (the keystone):** for every
    ``(scope, belief)`` the shadow model says is currently asserted, ``MemoryCore._current`` is
    non-``None``, decodes to the shadow value (TOTAL + SINGLE-VALUED), AND equals the
    ``HAS_REVISION`` chain tail (the ordering-max active state for that exact scope). For every
    ``(scope, belief)`` the shadow says is retracted/absent, ``_current`` is ``None``. Uniqueness
    holds as a property of a unique ``max`` under a unique ``state_id`` tiebreak — not a pointer a
    buggy write could corrupt.
-2. **Chain immutability (CHAIN-02):** the total ``BeliefState`` count is monotonic
+2. **Chain immutability:** the total ``BeliefState`` count is monotonic
    non-decreasing across every step, and per-belief chain length never shrinks — no op ever
    deletes or mutates a ``BeliefState`` or ``HAS_REVISION`` edge (there is no edge-delete
    primitive; append-only is verified mechanically, not just asserted by construction).
 
 Two load-bearing conventions, both inherited from the rest of the suite:
 
-- **Run on BOTH backends** (D-05): the machine's backend construction is parametrized exactly
+- **Run on BOTH backends**: the machine's backend construction is parametrized exactly
   like ``conftest.py`` (``["memory", "ladybug"]`` + ``importorskip``), exposed to pytest via two
   auto-collected ``TestCase`` classes. The ladybug case SKIPS — not fails — when the optional
   driver is absent.
-- **Colliding ``source_event_id``s** (Pitfall 6): the ``source_event_id`` strategy draws from a
+- **Colliding ``source_event_id``s**: the ``source_event_id`` strategy draws from a
   small FIXED pool of pre-minted UUID7s so the same ``source_event_id`` recurs across appends,
   forcing the ``state_id`` tiebreak in ``_current`` / ``get_revision_chain`` to actually decide
   the ordering-max (a fresh ``uuid7()`` per append would make the primary key alone sufficient and
@@ -62,7 +61,7 @@ from doxastica import (
 )
 from doxastica.models import Stance
 
-# Sibling conformance machine — imported so the FORMAL-03 registry resolver test (WR-01) can
+# Sibling conformance machine — imported so the conformance registry resolver test can
 # dereference the `scope_at_equals_fold_for_every_cut` member against its real owning class rather
 # than trusting a bare method-name string.
 from tests.test_scope_at import _ScopeAtMachine
@@ -72,7 +71,7 @@ if TYPE_CHECKING:
 
 # A small FIXED pool of pre-minted UUID7 source_event_ids. Drawing from this pool (rather than a
 # fresh uuid7() per append) GUARANTEES collisions, which is what exercises the state_id tiebreak in
-# the derived-current selection (Pitfall 6). The pool is deliberately small so collisions are
+# the derived-current selection. The pool is deliberately small so collisions are
 # frequent within a bounded op sequence.
 _EVENT_POOL: tuple[uuid.UUID, ...] = tuple(uuid.uuid7() for _ in range(3))
 
@@ -81,7 +80,7 @@ _EVENT_POOL: tuple[uuid.UUID, ...] = tuple(uuid.uuid7() for _ in range(3))
 _SCOPE_POOL: tuple[str, ...] = ("alice", "bob", "carol")
 _BELIEF_POOL: tuple[str, ...] = ("b1", "b2", "b3")
 
-# JSON-serializable values, including brace/bracket-shaped ones that exercise the DEF-02-01
+# JSON-serializable values, including brace/bracket-shaped ones that exercise the
 # encode/decode boundary inside MemoryCore (the value must round-trip byte-identically).
 _values = st.one_of(
     st.integers(min_value=-100, max_value=100),
@@ -102,7 +101,7 @@ def _chain_tail(core: MemoryCore, scope_id: str, belief_id: str) -> dict[str, An
     Independently of ``_current``: take the full cross-scope revision chain (already ordered by the
     UUID7 ``(source_event_id, state_id)`` contract), filter to the exact scope, take the LAST entry
     (the ordering-max ``HAS_REVISION`` chain tail), and return it UNLESS it is ``retracted`` (a
-    retracted tail ⇒ no active current, D-05). This MUST agree with ``_current`` (the keystone
+    retracted tail ⇒ no active current). This MUST agree with ``_current`` (the keystone
     consistency check); recomputing it via the public history surface rather than re-using
     ``_current`` makes the agreement a real cross-check, not a tautology.
     """
@@ -113,7 +112,7 @@ def _chain_tail(core: MemoryCore, scope_id: str, belief_id: str) -> dict[str, An
     if tail.status.value == "retracted":
         return None
     # ``tail.stance`` is a ``Stance`` MEMBER (get_revision_chain returns hydrated BeliefStates),
-    # carried so the keystone can cross-check the chain-tail stance against the oracle (SC1/D-02).
+    # carried so the keystone can cross-check the chain-tail stance against the oracle.
     return {"state_id": str(tail.state_id), "value": tail.value, "stance": tail.stance}
 
 
@@ -137,15 +136,15 @@ class _SpineMachine(RuleBasedStateMachine):
     # ``(source_event_id, state_id)`` ordering contract (``append_seq`` stands in for the monotonic
     # core-minted ``state_id`` tiebreak, since both increase with append order). The current VALUE
     # is the winner's value when the winner is ``active``, else ``None`` (a retracted ordering-max
-    # tail ⇒ no active current, D-05). This models out-of-order / colliding ``source_event_id``s
+    # tail ⇒ no active current). This models out-of-order / colliding ``source_event_id``s
     # correctly: a contraction recorded against an EARLIER event than the assertion it targets does
-    # NOT win the ordering and so leaves the assertion current (Pitfall 6).
+    # NOT win the ordering and so leaves the assertion current.
     #
-    # SC1/D-02 widening: each entry ALSO carries the ``Stance`` MEMBER as its 5th slot, so the
+    # Each entry ALSO carries the ``Stance`` MEMBER as its 5th slot, so the
     # oracle's derived base key widens ``{belief_id: value}`` → ``{belief_id: (value, stance)}``.
     # The MEMBER (not the ``.name`` token) is stored so ``_observed_base == _shadow_base`` is a
     # direct tuple-equality (``BeliefState.stance`` is also a member). ``contract`` mirrors the
-    # prior stance VERBATIM (STANCE-04), matching the SUT — a default here false-positives K*2/K*3.
+    # prior stance VERBATIM, matching the SUT — a default here false-positives K*2/K*3.
     Entry = tuple[str, int, Any, str, Stance]
 
     def _make_backend(self) -> BackendPort:
@@ -154,7 +153,7 @@ class _SpineMachine(RuleBasedStateMachine):
             lb = pytest.importorskip("ladybug")  # skip the ladybug machine when driver absent
             from doxastica.backends.ladybug import LadybugBackend
 
-            # Fresh in-memory DB per example (FORMAL-06). A bounded ``max_db_size`` caps the per-DB
+            # Fresh in-memory DB per example. A bounded ``max_db_size`` caps the per-DB
             # mmap reservation: each ladybug in-memory DB otherwise reserves ~8 TiB of virtual
             # address space, and Hypothesis creates one DB PER EXAMPLE, so the default reservation
             # exhausts the process address space ("Buffer manager exception: Mmap … failed"). The
@@ -174,7 +173,7 @@ class _SpineMachine(RuleBasedStateMachine):
         # Per (scope, belief): the ordered list of appends (source_event_id, seq, value, status).
         self.entries: dict[tuple[str, str], list[_SpineMachine.Entry]] = {}
         self._seq = 0  # monotonic append counter — the oracle's state_id-tiebreak stand-in
-        self._state_count = 0  # monotonic-state-count watermark (CHAIN-02)
+        self._state_count = 0  # monotonic-state-count watermark
 
     def _record(
         self,
@@ -211,7 +210,7 @@ class _SpineMachine(RuleBasedStateMachine):
     # --- bundle feeders: register real ids so later rules draw hits, not misses --------------
     @rule(target=scopes, scope_id=_scope_ids)
     def add_scope(self, scope_id: str) -> str:
-        """Create an ordinary (non-world) scope and register it for later draws (SCOPE-01)."""
+        """Create an ordinary (non-world) scope and register it for later draws."""
         self.core.get_or_create_scope(scope_id)
         return scope_id
 
@@ -236,11 +235,11 @@ class _SpineMachine(RuleBasedStateMachine):
         source_event_id: uuid.UUID,
         stance: Stance,
     ) -> None:
-        """Append an active state via ``revise`` and mirror it into the shadow oracle (OPS-01)."""
-        # Observability guard for the STATEFUL-oracle surface (D-03): emit BEFORE mirroring the op,
+        """Append an active state via ``revise`` and mirror it into the shadow oracle."""
+        # Observability guard for the STATEFUL-oracle surface: emit BEFORE mirroring the op,
         # when this write flips the CURRENT winning stance of an already-asserted belief. This makes
         # ``--hypothesis-show-statistics`` document that the differing-stance discriminating path
-        # through the Task-1 (``Entry`` / ``_shadow_base``) widening is actually generated.
+        # through the ``Entry`` / ``_shadow_base`` stance comparison is actually generated.
         has_cur, _v, cur_stance = self._shadow_current(scope_id, belief_id)
         if has_cur and cur_stance is not stance:
             event("write flips the current stance of an existing belief")
@@ -262,8 +261,8 @@ class _SpineMachine(RuleBasedStateMachine):
         source_event_id: uuid.UUID,
         stance: Stance,
     ) -> None:
-        """Append an active state via ``expand`` (mechanically identical to revise, D-04/OPS-02)."""
-        # Same stateful-oracle observability guard as ``revise`` (D-03): emit BEFORE mirroring when
+        """Append an active state via ``expand`` (mechanically identical to revise)."""
+        # Same stateful-oracle observability guard as ``revise``: emit BEFORE mirroring when
         # this expansion flips the current winning stance of an already-asserted belief.
         has_cur, _v, cur_stance = self._shadow_current(scope_id, belief_id)
         if has_cur and cur_stance is not stance:
@@ -281,9 +280,9 @@ class _SpineMachine(RuleBasedStateMachine):
 
         This IS the AGM belief base ``K`` for ``scope_id``, computed INDEPENDENTLY from
         ``self.entries`` via the oracle's own ``(source_event_id, seq)`` winner selection — it never
-        reads ``query_scope`` / ``_current`` (Pitfall 2, the anti-tautology rule). Every AGM
+        reads ``query_scope`` / ``_current`` (the anti-tautology rule). Every AGM
         postulate ``@invariant`` compares the SUT's observed base against this oracle-computed base.
-        SC1/D-02: the base value widens to ``(value, stance)`` so two currents agreeing on value but
+        The base value widens to ``(value, stance)`` so two currents agreeing on value but
         differing on stance are DISTINCT — K*2/K*3/K*6 now compare stance, not just value.
         """
         base: dict[str, tuple[Any, Stance]] = {}
@@ -303,7 +302,7 @@ class _SpineMachine(RuleBasedStateMachine):
         ``query_scope(scope, BeliefFilter())`` IS the observed belief base. Returned as
         ``{belief_id: (decoded value, stance)}`` for direct comparison against ``_shadow_base`` (the
         oracle). ``s.stance`` is a hydrated ``Stance`` MEMBER, so the tuple compares directly
-        against the oracle's stored member (SC1/D-02). This is the SINGLE SUT read; the expected
+        against the oracle's stored member. This is the SINGLE SUT read; the expected
         side is always the independent oracle.
         """
         return {
@@ -318,35 +317,34 @@ class _SpineMachine(RuleBasedStateMachine):
     )
     def contract(self, data: st.DataObject, source_event_id: uuid.UUID) -> None:
         """
-        Contract an EXISTING current (OPS-03, D-05); assert the Hansson base-contraction postulates.
+        Contract an EXISTING current; assert the Hansson base-contraction postulates.
 
         Gated by ``@precondition`` to (scope, belief) pairs that currently DERIVE an active current
         (so the acting branch, not the vacuous no-op, is exercised). The retracted copy carries the
         prior current value and is mirrored into the oracle with the SAME ordering key the core
         uses — so whether it actually clears the current is decided by the ordering contract, not
-        assumed (a contraction recorded against an earlier ``source_event_id`` does not win,
-        Pitfall 6).
+        assumed (a contraction recorded against an earlier ``source_event_id`` does not win).
 
-        FORMAL-02 (Hansson, D-07 superseded-chain phrasing): capture the oracle's belief base for
-        the affected scope BEFORE and AFTER the contraction (computed independently from
+        Hansson base contraction, in its superseded-chain phrasing: capture the oracle's belief base
+        for the affected scope BEFORE and AFTER the contraction (computed independently from
         ``self.entries`` — never a second SUT read), confirm the SUT's observed base agrees with the
         oracle on BOTH sides, then assert the four Hansson base-contraction postulates over the
         oracle-derived bases — Success, Inclusion, Relevance, Core-Retainment. There is NO
-        value-semantic derivation engine (D-07), so Relevance and Core-Retainment collapse to the
-        ONE surgical claim — contraction retracts EXACTLY the named belief and nothing else — but
-        are asserted as TWO distinctly named methods for proof completeness (RESEARCH A2).
+        value-semantic derivation engine, so Relevance and Core-Retainment collapse to the ONE
+        surgical claim — contraction retracts EXACTLY the named belief and nothing else — but are
+        asserted as TWO distinctly named methods for proof completeness.
         """
         key = data.draw(st.sampled_from(self._asserted_keys()))
         scope_id, belief_id = key
         _has, prior_value, prior_stance = self._shadow_current(scope_id, belief_id)
         assert prior_stance is not None  # precondition guarantees an active current here
 
-        # Oracle bases BEFORE the contract (independent of the SUT, D-06/Pitfall 2).
+        # Oracle bases BEFORE the contract (independent of the SUT).
         base_before = self._shadow_base(scope_id)
         assert self._observed_base(scope_id) == base_before  # SUT agrees with the oracle BEFORE
 
         self.core.contract(scope_id, belief_id, source_event_id)
-        # STANCE-04 verbatim-copy mirror (D-02): the retracted tail carries the PRIOR stance,
+        # Verbatim-copy mirror: the retracted tail carries the PRIOR stance,
         # exactly as the SUT's contract copies ``prior["stance"]``. Recording a default here would
         # make the oracle disagree with the SUT and false-positive K*2/K*3.
         self._record(scope_id, belief_id, prior_value, source_event_id, "retracted", prior_stance)
@@ -367,11 +365,11 @@ class _SpineMachine(RuleBasedStateMachine):
         base_after: dict[str, Any],
     ) -> None:
         """
-        Hansson Contraction Success + Inclusion over the oracle-derived bases (FORMAL-02, D-07).
+        Hansson Contraction Success + Inclusion over the oracle-derived bases.
 
         Success: when the contraction WINS the ordering (the retracted tail is the ordering-max,
         which the oracle decides), ``belief_id`` is ABSENT from the post-contraction base. When the
-        contraction does NOT win (a colliding earlier ``source_event_id``, Pitfall 6), it is a
+        contraction does NOT win (a colliding earlier ``source_event_id``), it is a
         vacuous no-op and the base is unchanged — the oracle correctly predicts both, so Success is
         asserted exactly when the oracle drops the belief.
         Inclusion (``A÷p ⊆ A``): every ``belief_id`` present after the contract was present
@@ -397,9 +395,9 @@ class _SpineMachine(RuleBasedStateMachine):
         base_after: dict[str, Any],
     ) -> None:
         """
-        Hansson Relevance, superseded-chain phrasing (FORMAL-02, D-07): symmetric difference ⊆ {p}.
+        Hansson Relevance, superseded-chain phrasing: symmetric difference ⊆ {p}.
 
-        With no value-semantic derivation engine (D-07), the ONLY belief a ``contract(p)`` may
+        With no value-semantic derivation engine, the ONLY belief a ``contract(p)`` may
         remove is ``p`` itself — nothing irrelevant is lost. Asserted as: the symmetric difference
         of the bases across the contraction is a subset of ``{belief_id}`` (it is exactly
         ``{belief_id}`` when the contraction wins, and empty when it is a vacuous no-op). Does NOT
@@ -418,12 +416,12 @@ class _SpineMachine(RuleBasedStateMachine):
         base_after: dict[str, Any],
     ) -> None:
         """
-        Hansson Core-Retainment, superseded-chain phrasing (FORMAL-02, D-07): every other tail held.
+        Hansson Core-Retainment, superseded-chain phrasing: every other tail held.
 
         The engine-free re-statement (sibling to Relevance): for EVERY ``belief_id ≠ p`` the current
         tail is byte-identical before and after ``contract(p)`` — no collateral retraction or value
-        change. A distinct named method from Relevance for proof completeness (RESEARCH A2), though
-        both collapse to the same surgical-contraction claim under D-07.
+        change. A distinct named method from Relevance for proof completeness, though
+        both collapse to the same surgical-contraction claim under the superseded chain.
         """
         for other, value in base_before.items():
             if other == belief_id:
@@ -436,7 +434,7 @@ class _SpineMachine(RuleBasedStateMachine):
     @rule(belief_id=beliefs, source_event_id=_event_ids)
     def world_contract_raises(self, belief_id: str, source_event_id: uuid.UUID) -> None:
         """
-        World-scope contraction is a STRUCTURAL error raised before any write (SCOPE-02 / D-03).
+        World-scope contraction is a STRUCTURAL error raised before any write.
 
         Routed to its own assertion (per the CLAUDE.md ``@precondition`` note): it must raise and
         leak no state, so the shadow oracle and the state-count watermark are left untouched.
@@ -448,7 +446,7 @@ class _SpineMachine(RuleBasedStateMachine):
     @invariant()
     def current_is_total_single_valued_and_chain_tail(self) -> None:
         """
-        Keystone (CHAIN-03 / SC3 / D-01): derived-current is total, single-valued, ≡ chain tail.
+        Keystone: derived-current is total, single-valued, ≡ chain tail.
 
         For EVERY (scope, belief) in the pools, ``_current`` must agree with the shadow oracle's
         derived current (computed under the identical ordering contract): where the oracle derives
@@ -477,9 +475,9 @@ class _SpineMachine(RuleBasedStateMachine):
                     f"derived-current must be SINGLE-VALUED and match the oracle for "
                     f"({scope_id}, {belief_id}): expected {expected!r}, got {decoded!r}"
                 )
-                # SC1/D-02: the derived-current stance matches the oracle. ``current["stance"]`` is
+                # the derived-current stance matches the oracle. ``current["stance"]`` is
                 # the stored ``.name`` TOKEN, so it is hydrated via ``Stance[...]`` NAME-lookup (NOT
-                # ``Stance(...)`` value-lookup, which raises on the token — Pitfall 3).
+                # ``Stance(...)`` value-lookup, which raises on the token).
                 assert Stance[current["stance"]] is expected_stance, (
                     f"derived-current stance must match the oracle for ({scope_id}, {belief_id}): "
                     f"expected {expected_stance!r}, got {current['stance']!r}"
@@ -501,11 +499,11 @@ class _SpineMachine(RuleBasedStateMachine):
     @invariant()
     def chain_is_immutable(self) -> None:
         """
-        Chain immutability (CHAIN-02): total BeliefState count EQUALS the appends performed.
+        Chain immutability: total BeliefState count EQUALS the appends performed.
 
         Every op is a pure append (or the contract no-op / world-scope raise); no op deletes,
         mutates, OR duplicates a state, so the total ``BeliefState`` count must equal the number of
-        appends the rules performed EXACTLY. The exact-equality form (WR-02) catches the
+        appends the rules performed EXACTLY. The exact-equality form catches the
         append-only/duplication defects this keystone invariant exists to detect — a ``>=`` form
         would silently pass a double-append or an over-write. The monotonic-watermark intent is
         already covered by ``_state_count`` only ever incrementing; this store-side check is the
@@ -514,19 +512,20 @@ class _SpineMachine(RuleBasedStateMachine):
         total = len(self._be.match_nodes("BeliefState", {}))
         assert total == self._state_count, (
             f"BeliefState count must equal the number of appends performed exactly "
-            f"(no deletes AND no duplicate writes, CHAIN-02): "
+            f"(no deletes AND no duplicate writes): "
             f"store has {total} states but {self._state_count} appends were performed"
         )
 
-    # --- AGM revision postulates (FORMAL-01) — @invariants over the op sequence ---------------
+    # --- AGM revision postulates — @invariants over the op sequence ---------------
     #
     # The shadow oracle's active-current set per scope (`_shadow_base`) IS the AGM belief base K.
     # Each postulate compares the SUT's observed base (`query_scope` = `_observed_base`) against the
-    # oracle — NEVER the SUT against a second SUT read (Pitfall 2, anti-tautology, D-06). The
-    # doxastica phrasings (RESEARCH Pattern 3): `revise` ≡ `expand` (no consistency engine), so
+    # oracle — NEVER the SUT against a second SUT read (anti-tautology). The
+    # doxastica phrasings: `revise` ≡ `expand` (no consistency engine), so
     # K*3/K*4 collapse to expansion identities; K*1 Closure is DROPPED by construction (belief
-    # bases are not deductively closed). BACK-05 is satisfied transversally — the Memory*/Ladybug*
-    # `.TestCase` subclasses run every @invariant on both backends with no per-backend assertion.
+    # bases are not deductively closed). Both backends are covered transversally — the
+    # Memory*/Ladybug* `.TestCase` subclasses run every @invariant on both backends with no
+    # per-backend assertion.
 
     @invariant()
     def agm_k2_success(self) -> None:
@@ -557,7 +556,7 @@ class _SpineMachine(RuleBasedStateMachine):
         """
         K*3 Inclusion (``K*p ⊆ K+p``): the observed base never holds a belief the oracle does not.
 
-        Since ``revise ≡ expand`` (no value-semantic consistency engine, D-04), revision adds
+        Since ``revise ≡ expand`` (no value-semantic consistency engine), revision adds
         exactly the new tail and removes nothing except the superseded prior tail of the SAME
         ``belief_id`` — so the observed base keys equal the oracle (expand-)base keys: the observed
         base introduces NO belief the oracle's independent expansion model does not also derive.
@@ -610,13 +609,13 @@ _SETTINGS = settings(max_examples=50, stateful_step_count=20, deadline=None)
 
 
 class MemorySpineMachine(_SpineMachine):
-    """The spine machine bound to the in-memory backend (D-05)."""
+    """The spine machine bound to the in-memory backend."""
 
     backend_kind = "memory"
 
 
 class LadybugSpineMachine(_SpineMachine):
-    """The spine machine bound to the ladybug backend; SKIPS when the driver is absent (D-05)."""
+    """The spine machine bound to the ladybug backend; SKIPS when the driver is absent."""
 
     backend_kind = "ladybug"
 
@@ -632,17 +631,17 @@ MemorySpineTest = MemorySpineMachine.TestCase  # pyright: ignore[reportUnknownMe
 LadybugSpineTest = LadybugSpineMachine.TestCase  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
 
 
-# === Single-operation AGM postulates (D-06a) — standalone @given tests over both backends ======
+# === Single-operation AGM postulates — standalone @given tests over both backends ======
 #
 # Vacuity (K*4) and Extensionality (K*6) are single-operation properties; a full op SEQUENCE is
-# overkill (CLAUDE.md testing note / D-06a), so they are plain `@given` property tests rather than
+# overkill, so they are plain `@given` property tests rather than
 # rules on the spine machine. They CANNOT consume the function-scoped `conftest.py` `backend`
 # fixture: Hypothesis does not reset a function-scoped fixture between generated inputs (the
 # `function_scoped_fixture` health check), and reusing one backend across examples would bleed
 # state between them. Instead each test is parametrized over the backend KIND and builds a FRESH
 # throwaway backend per Hypothesis example via `_build_backend` — mirroring `_make_backend` /
-# `conftest.py` (ladybug SKIPS, not fails, when the driver is absent). Running both kinds satisfies
-# BACK-05 transversally exactly as the dual `.TestCase` idiom does for the stateful invariants.
+# `conftest.py` (ladybug SKIPS, not fails, when the driver is absent). Running both kinds covers
+# both backends exactly as the dual `.TestCase` idiom does for the stateful invariants.
 
 
 def _build_backend(backend_kind: str) -> BackendPort:
@@ -651,7 +650,7 @@ def _build_backend(backend_kind: str) -> BackendPort:
         lb = pytest.importorskip("ladybug")  # SKIP, not fail, when the driver is absent
         from doxastica.backends.ladybug import LadybugBackend
 
-        db = lb.Database(max_db_size=2**30)  # 1 GiB cap — one DB per Hypothesis example (Pitfall 4)
+        db = lb.Database(max_db_size=2**30)  # 1 GiB cap — one DB per Hypothesis example
         return LadybugBackend(lb.Connection(db), namespace="dx", owns_conn=True)
     from doxastica.backends.memory import InMemoryBackend
 
@@ -662,10 +661,10 @@ def _base_of(core: MemoryCore, scope_id: str) -> dict[str, tuple[Any, Stance]]:
     """
     Observed belief base ``{belief_id: (value, stance)}`` of ``scope_id`` (one query_scope read).
 
-    SC1/D-02: this is the SINGLE widened projection the deterministic non-vacuity proof
+    This is the SINGLE widened projection the deterministic non-vacuity proof
     (``test_widened_key_discriminates_stance``) routes through — reverting it to ``{belief_id:
-    value}`` collapses that proof's discriminating assertion, so the guard is genuinely non-vacuous
-    (VALIDATION SC1). ``s.stance`` is a hydrated ``Stance`` member.
+    value}`` collapses that proof's discriminating assertion, so the guard is genuinely non-vacuous.
+    ``s.stance`` is a hydrated ``Stance`` member.
     """
     return {s.belief_id: (s.value, s.stance) for s in core.query_scope(scope_id, BeliefFilter())}
 
@@ -673,7 +672,7 @@ def _base_of(core: MemoryCore, scope_id: str) -> dict[str, tuple[Any, Stance]]:
 @pytest.mark.parametrize("backend_kind", ["memory", "ladybug"])
 def test_widened_key_discriminates_stance(backend_kind: str) -> None:
     """
-    D-03 non-vacuity proof: the widened base key DISCRIMINATES on stance (VALIDATION SC1).
+    Non-vacuity proof: the widened base key DISCRIMINATES on stance.
 
     Two writes that AGREE on ``value`` but DIFFER only on ``stance`` — ``revise b1=v`` in ``alice``
     with ``Stance.believed`` vs ``expand b1=v`` in ``bob`` with ``Stance.certain`` — MUST project to
@@ -681,11 +680,11 @@ def test_widened_key_discriminates_stance(backend_kind: str) -> None:
     ``{belief_id: (value, stance)}`` literal): because both scopes route through the one widened
     helper, reverting ``_base_of`` to ``{belief_id: value}`` collapses ``a`` and ``b`` to
     ``{"b1": v}`` and makes ``a != b`` FALSE — so the revert GENUINELY breaks this test. That is the
-    load-bearing VALIDATION SC1 vacuous-pass detection: an inline literal would read ``stance`` off
+    load-bearing vacuous-pass detection: an inline literal would read ``stance`` off
     the unchanged SUT and still pass after a revert, making the guard decorative.
 
     Scope note: this deterministic proof guards the standalone ``_base_of`` / K*6 path ONLY. The
-    STATEFUL oracle ``Entry`` / ``_shadow_base`` widening (Task 1, the K*2/K*3 path) is a SEPARATE
+    STATEFUL oracle ``Entry`` / ``_shadow_base`` widening (the K*2/K*3 path) is a SEPARATE
     surface, guarded by the ``event("write flips the current stance of an existing belief")``
     coverage label in the ``revise``/``expand`` rules — the two guards are distinct and both kept.
     """
@@ -715,11 +714,11 @@ def test_vacuity_k4(backend_kind: str, value: Any) -> None:
     """
     K*4 Vacuity: revising a FRESH ``belief_id`` equals expanding it (no negation/consistency).
 
-    With no consistency machinery (``revise ≡ expand``, D-04), revising a ``belief_id`` NOT
+    With no consistency machinery (``revise ≡ expand``), revising a ``belief_id`` NOT
     currently asserted equals expanding it: the post-base is the prior base ∪ ``{(p, v)}``. The
     EXPECTED base is computed in plain Python from the known prior writes (the independent oracle),
     never by a second ``query_scope`` projection used as the source of truth. A FRESH backend per
-    example proves the identity on both backends (BACK-05).
+    example proves the identity on both backends.
     """
     be = _build_backend(backend_kind)
     try:
@@ -728,7 +727,7 @@ def test_vacuity_k4(backend_kind: str, value: Any) -> None:
         # prior base, established by writes the test fully controls — the independent expectation
         core.revise("alice", "b1", 1, e())
         core.revise("alice", "b2", 2, e())
-        # SC1/D-02: the widened base key is ``{belief_id: (value, stance)}``; these writes take the
+        # the widened base key is ``{belief_id: (value, stance)}``; these writes take the
         # default stance (``Stance.certain``), so the expected tuples carry it explicitly.
         prior_expected = {"b1": (1, Stance.certain), "b2": (2, Stance.certain)}
         assert _base_of(core, "alice") == prior_expected
@@ -753,9 +752,9 @@ def test_extensionality_k6(backend_kind: str, value: Any, stance: Stance) -> Non
     ``query_scope`` projection produced by ``revise`` against the one produced by ``expand`` on a
     SEPARATE scope — the two derived bases must be byte-identical (modulo the differing scope_id).
     Both projections are SUT reads of DISTINCT operations, not a tautological re-read of one op. A
-    FRESH backend per example covers both backends (BACK-05).
+    FRESH backend per example covers both backends.
 
-    SC1/D-02: the comparison now runs over the widened ``_base_of`` projection
+    The comparison now runs over the widened ``_base_of`` projection
     ``{belief_id: (value, stance)}``, and both ops are driven with the SAME drawn ``stance`` — so
     the byte-identical base equality proves ``revise ≡ expand`` agrees on stance, not only value.
     """
@@ -779,14 +778,14 @@ def test_extensionality_k6(backend_kind: str, value: Any, stance: Stance) -> Non
 @settings(max_examples=50, deadline=None)
 def test_uniformity(backend_kind: str, value: Any) -> None:
     """
-    Hansson Uniformity (D-06a / D-05): re-contracting the same key is idempotent at the base level.
+    Hansson Uniformity: re-contracting the same key is idempotent at the base level.
 
-    With opaque values and no derivation engine (D-07), two ``contract`` calls on the SAME
+    With opaque values and no derivation engine, two ``contract`` calls on the SAME
     ``(scope, belief_id)`` produce identical bases: the first retracts ``p`` (dropping it from the
     base); the second is a vacuous no-op (its ``_current`` probe finds the already-retracted tail
-    and returns ``None`` — D-05), so the base after the second contract equals the base after the
+    and returns ``None``), so the base after the second contract equals the base after the
     first. The EXPECTED base is computed in plain Python (the independent oracle); both backends
-    prove the idempotence (BACK-05).
+    prove the idempotence.
     """
     be = _build_backend(backend_kind)
     try:
@@ -796,11 +795,11 @@ def test_uniformity(backend_kind: str, value: Any) -> None:
         core.revise("alice", "q", "kept", e())
         core.contract("alice", "p", e())
         base_after_first = _base_of(core, "alice")
-        # SC1/D-02: the widened base key carries the default ``Stance.certain`` for ``q``.
+        # the widened base key carries the default ``Stance.certain`` for ``q``.
         assert base_after_first == {
             "q": ("kept", Stance.certain)
         }  # p dropped, q surgically retained
-        core.contract("alice", "p", e())  # second contract on the SAME key — vacuous no-op (D-05)
+        core.contract("alice", "p", e())  # second contract on the SAME key — vacuous no-op
         assert _base_of(core, "alice") == base_after_first  # idempotent at the base level
     finally:
         close = getattr(be, "close", None)
@@ -808,37 +807,36 @@ def test_uniformity(backend_kind: str, value: Any) -> None:
             close()
 
 
-# === FORMAL-03 named structural-invariant conformance set (D-08) ================================
+# === The structural-invariant conformance set ==============================================
 #
-# The full FORMAL-03 structural-invariant set is REGISTERED here (the `test_invariants.py` half).
-# All three members are ALREADY implemented on `_SpineMachine` (D-08 routes them into the named set
-# rather than re-implementing); they ride BOTH backends via the Memory*/Ladybug* `.TestCase`
-# subclasses (BACK-05). The `get_scope_at ≡ replay` member of FORMAL-03 lives in
-# `tests/test_scope_at.py::scope_at_equals_fold_for_every_cut` (the Phase-6 operational-fold
-# property, already a registered dual-backend conformance invariant — D-08, not re-implemented).
+# The structural-invariant set is REGISTERED here (the `test_invariants.py` half). Members 1–3
+# are implemented on `_SpineMachine` and named into the set rather than re-implemented; they run
+# on BOTH backends via the Memory*/Ladybug* `.TestCase` subclasses. The `get_scope_at ≡ replay`
+# member lives in `tests/test_scope_at.py::scope_at_equals_fold_for_every_cut` (the
+# operational-fold property, a dual-backend conformance invariant of its own).
 #
-#   FORMAL-03 conformance set (this file):
+#   Conformance set (this file):
 #     1. current_is_total_single_valued_and_chain_tail  — the CURRENT_STATE-uniqueness THEOREM:
-#        there is NO stored pointer edge (Phase-3 D-01); single-valued derived-current holds as the
+#        there is NO stored pointer edge; single-valued derived-current holds as the
 #        unique ordering-max under a unique state_id tiebreak (`_SpineMachine`, @invariant).
 #     2. chain_is_immutable                             — append-only: total BeliefState count
 #        equals the appends performed exactly; no op deletes/mutates/duplicates (`_SpineMachine`).
 #     3. world_contract_raises                          — world-scope no-contraction: contract() on
 #        WORLD_SCOPE_ID is a structural error raised before any write (`_SpineMachine`, @rule).
-#   FORMAL-03 conformance set (sibling file):
+#   Conformance set (sibling file):
 #     4. scope_at_equals_fold_for_every_cut             — get_scope_at ≡ replay over every cut
-#        (tests/test_scope_at.py, the lifted Phase-6 fold property — D-08).
-_FORMAL_03_CONFORMANCE_SET: tuple[str, ...] = (
+#        (tests/test_scope_at.py, the operational-fold property).
+_CONFORMANCE_SET: tuple[str, ...] = (
     "current_is_total_single_valued_and_chain_tail",
     "chain_is_immutable",
     "world_contract_raises",
-    "scope_at_equals_fold_for_every_cut",  # tests/test_scope_at.py (D-08)
+    "scope_at_equals_fold_for_every_cut",  # tests/test_scope_at.py
 )
 
 # Owning RuleBasedStateMachine class for each registered name. Members 1–3 live on `_SpineMachine`
 # (this file); the `get_scope_at ≡ replay` member lives on `_ScopeAtMachine` (sibling). This map is
-# the mechanical bridge between the string registry and real code (WR-01).
-_FORMAL_03_OWNERS: dict[str, type[RuleBasedStateMachine]] = {
+# the mechanical bridge between the string registry and real code.
+_CONFORMANCE_OWNERS: dict[str, type[RuleBasedStateMachine]] = {
     "current_is_total_single_valued_and_chain_tail": _SpineMachine,
     "chain_is_immutable": _SpineMachine,
     "world_contract_raises": _SpineMachine,
@@ -846,9 +844,9 @@ _FORMAL_03_OWNERS: dict[str, type[RuleBasedStateMachine]] = {
 }
 
 
-def test_formal_03_conformance_set_resolves() -> None:
+def test_conformance_set_resolves() -> None:
     """
-    Every FORMAL-03 registry name resolves to a callable on its owning machine (WR-01).
+    Every conformance registry name resolves to a callable on its owning machine.
 
     The registry above is a tuple of method-name STRINGS. In a project whose ethos is "verified
     mechanically, not asserted by construction," an unchecked string registry can silently go stale
@@ -857,11 +855,11 @@ def test_formal_03_conformance_set_resolves() -> None:
     """
     # The owner map must cover EXACTLY the registered set: a name added to (or removed from) the
     # registry without a matching owner entry is itself drift, and fails right here.
-    assert set(_FORMAL_03_OWNERS) == set(_FORMAL_03_CONFORMANCE_SET)
-    for name in _FORMAL_03_CONFORMANCE_SET:
-        owner = _FORMAL_03_OWNERS[name]
+    assert set(_CONFORMANCE_OWNERS) == set(_CONFORMANCE_SET)
+    for name in _CONFORMANCE_SET:
+        owner = _CONFORMANCE_OWNERS[name]
         member = getattr(owner, name, None)
         assert callable(member), (
-            f"FORMAL-03 registry name {name!r} does not resolve to a callable on "
+            f"Conformance registry name {name!r} does not resolve to a callable on "
             f"{owner.__name__} — the registry has drifted from the machine definition."
         )

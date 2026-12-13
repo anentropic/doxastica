@@ -1,10 +1,10 @@
 """
-DATA-05 / DATA-06 guards — frozen-ness and the closed taxonomy.
+Frozen-ness and the closed taxonomy of the value layer.
 
 These tests mechanically prove the value layer is immutable and that the
 core-vs-extension taxonomy is *closed*: the enums have exactly the sanctioned
-members and the models expose exactly the sanctioned fields. No DB fixtures —
-this phase carries zero storage code.
+members and the models expose exactly the sanctioned fields. No DB fixtures: the
+value layer has no storage code.
 """
 
 from uuid import uuid7
@@ -96,14 +96,14 @@ def test_impact_result_constructs_and_exposes_three_fields() -> None:
 
 
 def test_impact_result_reached_is_an_immutable_tuple() -> None:
-    # WR-03: reached must be a tuple so the frozen guarantee is complete —
+    # reached must be a tuple so the frozen guarantee is complete —
     # a mutable list would allow result.reached.append(...) past frozen=True.
     result = ImpactResult(reached=(), frontier=frozenset(), truncated=False)
     assert isinstance(result.reached, tuple)
 
 
 def test_belief_filter_rejects_unknown_field() -> None:
-    # WR-01: extra="forbid" makes the "triple-structure leak unrepresentable"
+    # extra="forbid" makes the "triple-structure leak unrepresentable"
     # claim mechanical — an unknown kwarg must raise, not be silently discarded.
     with pytest.raises(ValidationError):
         BeliefFilter(bogus=1)  # type: ignore[call-arg]
