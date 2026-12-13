@@ -34,7 +34,12 @@ A backend MUST implement exactly these five primitives, with these semantics:
   **Idempotent**: re-upserting the same `node_id` never produces a duplicate node.
 - **`add_edge(edge_type, from_id, to_id, props=None)`** — add a typed directed edge.
   **Append-only in practice**: the core never asks a backend to delete an edge, so a
-  backend may assume edges are never removed.
+  backend may assume edges are never removed. **Idempotent**: a repeated edge yields one.
+  The edge schema is `doxastica.ports.EDGE_ENDPOINTS`, which gives the `(from, to)` labels
+  each edge type joins. An edge is laid only when `from_id` names a node of the *from* label
+  and `to_id` one of the *to* label; otherwise nothing is laid and nothing is raised, even if
+  a node of another label holds that id. An edge type the schema doesn't hold raises
+  `ValueError`.
 - **`match_nodes(label, where) -> list[dict]`** — return the nodes of `label` whose
   properties **exact-match** every entry in `where` (**AND-combined**). No query language is
   exposed; `where` is a plain property-equality predicate map, never a string.

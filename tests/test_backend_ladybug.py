@@ -15,7 +15,11 @@ Task 2 (SC4 confirmations): ``test_five_primitives`` (BACK-02),
 ``test_unit_of_work_rollback`` (A2) — port unchanged, SC4 confirmed.
 """
 
+import time
+
 import pytest
+
+from doxastica import InMemoryBackend
 
 lb = pytest.importorskip("ladybug")
 
@@ -150,7 +154,7 @@ def test_traverse_cycle_safe() -> None:
     be.add_edge("DEPENDS_ON", "c", "a")  # closes the cycle
     reached, frontier = be.traverse("a", frozenset({"DEPENDS_ON"}), None)
     assert sorted(reached) == ["b", "c"], (
-        f"ACYCLIC cycle traverse returns the reachable set without start; got {reached}"
+        f"a cycle traverse returns the reachable set without start; got {reached}"
     )
     assert frontier == frozenset(), "unbounded traverse has an empty frontier"
     be.close()
@@ -530,4 +534,36 @@ def test_deep_walk_that_fails_in_a_unit_of_work_restores_the_cap() -> None:
         be.traverse("a", frozenset({"DEPENDS_ON"}), None)
     be._conn.execute = real  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # noqa: SLF001
     assert be._read_var_length_cap() == 30  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    be.close()
+
+
+def test_traverse_of_a_dense_graph_does_not_enumerate_its_paths() -> None:
+    """
+    A walk over a densely connected graph finishes quickly, with the in-memory distances.
+
+    Eight layers of five states, each joined to every state of the next layer, hold 5**8
+    paths from the root: a walk that enumerates paths to find each node's shortest one does
+    not finish in reasonable time, while one that finds shortest paths directly takes
+    milliseconds.
+    """
+    layers, width = 8, 5
+    be = _memory()
+    oracle = InMemoryBackend()
+    for store in (be, oracle):
+        store.upsert_node("BeliefState", "root", {})
+        for layer in range(layers):
+            for i in range(width):
+                store.upsert_node("BeliefState", f"{layer}_{i}", {})
+        for i in range(width):
+            store.add_edge("DEPENDS_ON", "root", f"0_{i}")
+        for layer in range(layers - 1):
+            for i in range(width):
+                for j in range(width):
+                    store.add_edge("DEPENDS_ON", f"{layer}_{i}", f"{layer + 1}_{j}")
+        store.add_edge("DEPENDS_ON", f"{layers - 1}_0", "root")  # and back round
+    for depth in (3, None):
+        started = time.monotonic()
+        walked = be.traverse("root", frozenset({"DEPENDS_ON"}), depth)
+        assert time.monotonic() - started < 10, f"the walk to depth {depth} took too long"
+        assert walked == oracle.traverse("root", frozenset({"DEPENDS_ON"}), depth)
     be.close()
