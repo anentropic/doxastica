@@ -1,7 +1,7 @@
 """
-BACK-01 guard — the internal ``BackendPort`` is a distinct, primitives-only seam.
+The internal ``BackendPort`` is a distinct, primitives-only seam.
 
-Two assertions encode the BACK-01 decision mechanically:
+Two assertions check that mechanically:
 
 1. ``BackendPort`` (the internal backend port) and ``BeliefStore`` (the public NVM↔core
    seam) are **separate** Protocol classes — distinct objects, not the same symbol. The two
@@ -19,13 +19,13 @@ from doxastica.protocol import BeliefStore
 
 
 def test_backend_port_is_distinct_from_belief_store() -> None:
-    """``BackendPort`` and ``BeliefStore`` are separate Protocol classes (BACK-01)."""
+    """``BackendPort`` and ``BeliefStore`` are separate Protocol classes."""
     assert BackendPort is not BeliefStore
     assert BackendPort.__name__ != BeliefStore.__name__
 
 
 def test_backend_port_exposes_no_query_string_method() -> None:
-    """The port exposes only LPG primitives — no ``run`` / ``query`` / ``execute`` (BACK-01)."""
+    """The port exposes only LPG primitives — no ``run`` / ``query`` / ``execute``."""
     for forbidden in ("run", "query", "execute"):
         assert not hasattr(BackendPort, forbidden), (
             f"BackendPort must expose no query-string method; found: {forbidden}"
@@ -38,7 +38,7 @@ def test_backend_port_exposes_the_five_primitives() -> None:
 
     Asserts the full declared protocol surface via ``typing.get_protocol_members`` (the set
     of member names a structural implementer must satisfy), so a sixth primitive sneaking
-    onto the seam — the dialect-coupling / query-string regression BACK-01 designed out —
+    onto the seam — the dialect-coupling / query-string regression the port is built to exclude —
     fails here, not just a missing one.
     """
     five = {"upsert_node", "add_edge", "match_nodes", "traverse", "unit_of_work"}

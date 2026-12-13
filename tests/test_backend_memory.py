@@ -1,5 +1,5 @@
 """
-Standalone exercise of the five ``InMemoryBackend`` primitives (BACK-03 / D-05).
+Standalone exercise of the five ``InMemoryBackend`` primitives.
 
 Small, focused functions in the ``test_port_distinct.py`` house style: a docstring naming
 the behaviour/decision and direct ``assert``s with actionable messages. These prove the
@@ -7,7 +7,7 @@ in-memory oracle satisfies the ``BackendPort`` contract — idempotent ``upsert_
 ``add_edge``, AND-exact ``match_nodes``, cycle-safe ``traverse`` with the
 ``(reached, frontier)`` shape (empty frontier when unbounded, boundary frontier when
 bounded), and snapshot/restore ``unit_of_work`` rollback. Also pins
-``BackendDependencyError``'s dual-catch base (D-02).
+``BackendDependencyError``'s dual-catch base.
 """
 
 import pytest
@@ -21,8 +21,8 @@ def _value(props: dict[str, object]) -> str:
     Pull the stable ``id`` field used to identify a returned node row in assertions.
 
     Returns the id as ``str`` (every node in these tests is keyed by a string ``id``) so
-    ``sorted(...)`` receives a ``SupportsRichComparison`` iterable under basedpyright strict
-    (DEF-02-02: Plan 01 typechecked src/ only; tests/ is in strict scope too).
+    ``sorted(...)`` receives a ``SupportsRichComparison`` iterable under basedpyright strict,
+    which covers the tests as well as ``src/``.
     """
     value = props["id"]
     assert isinstance(value, str), f"node id must be str in these fixtures; got {value!r}"
@@ -30,7 +30,7 @@ def _value(props: dict[str, object]) -> str:
 
 
 def test_upsert_node_is_idempotent() -> None:
-    """Re-upserting the same ``node_id`` yields one node; props SET-update (BACK-03)."""
+    """Re-upserting the same ``node_id`` yields one node; props SET-update."""
     be = InMemoryBackend()
     be.upsert_node("Belief", "n1", {"id": "n1", "v": 1})
     be.upsert_node("Belief", "n1", {"id": "n1", "v": 2})
@@ -40,7 +40,7 @@ def test_upsert_node_is_idempotent() -> None:
 
 
 def test_add_edge_is_idempotent() -> None:
-    """Adding the same (edge_type, from, to) twice yields one edge (BACK-03)."""
+    """Adding the same (edge_type, from, to) twice yields one edge."""
     be = InMemoryBackend()
     be.upsert_node("BeliefState", "a", {"id": "a"})
     be.upsert_node("BeliefState", "b", {"id": "b"})
@@ -53,7 +53,7 @@ def test_add_edge_is_idempotent() -> None:
 
 
 def test_match_nodes_and_exact_match() -> None:
-    """``match_nodes`` AND-exact-matches the where map; empty where returns all (BACK-03)."""
+    """``match_nodes`` AND-exact-matches the where map; empty where returns all."""
     be = InMemoryBackend()
     be.upsert_node("Belief", "a", {"id": "a", "k": "x", "j": 1})
     be.upsert_node("Belief", "b", {"id": "b", "k": "x", "j": 2})
@@ -64,7 +64,7 @@ def test_match_nodes_and_exact_match() -> None:
 
 
 def test_match_nodes_label_scoped() -> None:
-    """``match_nodes`` returns only nodes of the requested label (BACK-03)."""
+    """``match_nodes`` returns only nodes of the requested label."""
     be = InMemoryBackend()
     be.upsert_node("Belief", "a", {"id": "a"})
     be.upsert_node("Scope", "s", {"id": "s"})
@@ -72,7 +72,7 @@ def test_match_nodes_label_scoped() -> None:
 
 
 def test_traverse_is_cycle_safe() -> None:
-    """``traverse`` terminates on a 3-node cycle, de-duplicating the reachable set (D-05)."""
+    """``traverse`` terminates on a 3-node cycle, de-duplicating the reachable set."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c"):
         be.upsert_node("BeliefState", nid, {"id": nid})
@@ -87,7 +87,7 @@ def test_traverse_is_cycle_safe() -> None:
 
 
 def test_traverse_unbounded_empty_frontier() -> None:
-    """``max_depth=None`` returns the full closure with an EMPTY frontier (D-05)."""
+    """``max_depth=None`` returns the full closure with an EMPTY frontier."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c", "d"):
         be.upsert_node("BeliefState", nid, {"id": nid})
@@ -100,7 +100,7 @@ def test_traverse_unbounded_empty_frontier() -> None:
 
 
 def test_traverse_bounded_frontier() -> None:
-    """Finite ``max_depth`` returns nodes within depth + the boundary frontier (D-05)."""
+    """Finite ``max_depth`` returns nodes within depth + the boundary frontier."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c", "d"):
         be.upsert_node("BeliefState", nid, {"id": nid})
@@ -117,7 +117,7 @@ def test_traverse_bounded_frontier() -> None:
 
 
 def test_traverse_follows_only_named_edge_types() -> None:
-    """``traverse`` follows only the requested ``edge_types`` (D-05)."""
+    """``traverse`` follows only the requested ``edge_types``."""
     be = InMemoryBackend()
     for nid in ("a", "b", "c"):
         be.upsert_node("BeliefState", nid, {"id": nid})
@@ -128,7 +128,7 @@ def test_traverse_follows_only_named_edge_types() -> None:
 
 
 def test_unit_of_work_rolls_back_on_error() -> None:
-    """``unit_of_work`` restores the snapshot when the block raises (BACK-03)."""
+    """``unit_of_work`` restores the snapshot when the block raises."""
     be = InMemoryBackend()
     be.upsert_node("BeliefState", "a", {"id": "a"})
     with pytest.raises(RuntimeError), be.unit_of_work():
@@ -143,7 +143,7 @@ def test_unit_of_work_rolls_back_on_error() -> None:
 
 
 def test_unit_of_work_persists_on_success() -> None:
-    """``unit_of_work`` keeps writes when the block completes normally (BACK-03)."""
+    """``unit_of_work`` keeps writes when the block completes normally."""
     be = InMemoryBackend()
     with be.unit_of_work():
         be.upsert_node("Belief", "a", {"id": "a"})
@@ -151,14 +151,14 @@ def test_unit_of_work_persists_on_success() -> None:
 
 
 def test_backend_dependency_error_dual_catch() -> None:
-    """``BackendDependencyError`` is both a ``DoxasticaError`` and an ``ImportError`` (D-02)."""
+    """``BackendDependencyError`` is both a ``DoxasticaError`` and an ``ImportError``."""
     err = BackendDependencyError("missing driver")
     assert isinstance(err, DoxasticaError)
     assert isinstance(err, ImportError)
 
 
 def test_memory_core_in_memory_works_driver_free() -> None:
-    """``MemoryCore(InMemoryBackend())`` returns a working core, zero extra dep (D-01/D-05)."""
+    """``MemoryCore(InMemoryBackend())`` returns a working core, zero extra dep."""
     from doxastica.core import MemoryCore
 
     core = MemoryCore(InMemoryBackend())
@@ -166,7 +166,7 @@ def test_memory_core_in_memory_works_driver_free() -> None:
 
 
 def test_memory_core_unit_of_work_composes_backend() -> None:
-    """``MemoryCore.unit_of_work()`` composes the in-memory backend's atomic scope (D-01)."""
+    """``MemoryCore.unit_of_work()`` composes the in-memory backend's atomic scope."""
     from doxastica.core import MemoryCore
 
     core = MemoryCore(InMemoryBackend())

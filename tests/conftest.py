@@ -1,19 +1,19 @@
 """
-Shared pytest fixtures — the parametrized throwaway-backend fixture (FORMAL-06 / D-05).
+Shared pytest fixtures — the parametrized throwaway-backend fixture.
 
 The single ``backend`` fixture is the mechanism that keeps the ladybug adapter and the
 in-memory oracle honest: every test that consumes it runs once per backend
 (``["memory", "ladybug"]``), so a parity test comparing each backend's output to an
-expected literal already proves cross-backend agreement (D-05 / BACK-03).
+expected literal already proves cross-backend agreement.
 
 Load-bearing decisions encoded here:
 
-- **Plain ``params=[...]`` list, NOT a lookup table (D-01a):** the two first-party
+- **Plain ``params=[...]`` list, NOT a lookup table:** the two first-party
   backends are named directly; there is no URL/scheme indirection.
-- **Fresh throwaway ``:memory:`` DB per fixture call (FORMAL-06, Pitfall 5):** the ladybug
+- **Fresh throwaway ``:memory:`` DB per fixture call:** the ladybug
   param constructs a brand-new ``lb.Database()`` (None path = in-memory) for every example,
   so there is no shared-path lock contention and no cross-example state bleed.
-- **``importorskip`` skips (never errors) when the driver is absent (D-03 base-CI Job 1):**
+- **``importorskip`` skips (never errors) when the driver is absent:**
   the ladybug param is skipped — not failed — when the optional driver is not installed.
 - **Function-local imports:** the backend imports live inside the fixture body so this module
   loads even when ladybug is absent (the memory param still runs).
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 @pytest.fixture(params=["memory", "ladybug"])
 def backend(request: pytest.FixtureRequest) -> Iterator[BackendPort]:
     """
-    Yield a fresh throwaway backend per example over both adapters (FORMAL-06 / D-05).
+    Yield a fresh throwaway backend per example over both adapters.
 
     For ``"ladybug"``: skip when the driver is absent, else build a brand-new in-memory
     ``lb.Database()`` + ``Connection`` (fresh per call — no state bleed / lock errors) wrapped
@@ -45,7 +45,7 @@ def backend(request: pytest.FixtureRequest) -> Iterator[BackendPort]:
         lb = pytest.importorskip("ladybug")  # skip the param when the driver is absent (Job 1)
         from doxastica.backends.ladybug import LadybugBackend
 
-        conn = lb.Connection(lb.Database())  # fresh in-memory DB per example (FORMAL-06)
+        conn = lb.Connection(lb.Database())  # fresh in-memory DB per example
         be = LadybugBackend(conn, namespace="dx", owns_conn=True)
         yield be
         be.close()

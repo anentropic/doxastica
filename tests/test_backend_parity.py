@@ -1,28 +1,28 @@
 """
-The oracle-parity suite (D-05 / BACK-03 / FORMAL-06) — both backends must agree exactly.
+The oracle-parity suite — both backends must agree exactly.
 
-This is the hard parity guarantee, a first-class Phase-2 test and NOT deferred to Phase 7:
-the ladybug reference adapter and the in-memory oracle must return IDENTICAL
-``(reached, frontier)`` and ``match_nodes`` results on the same inserts. Drift between them
-is the exact failure the parametrized ``backend`` fixture (conftest) is built to catch.
+This is the hard parity guarantee: the ladybug reference adapter and the in-memory oracle
+must return IDENTICAL ``(reached, frontier)`` and ``match_nodes`` results on the same inserts.
+Drift between them is the exact failure the parametrized ``backend`` fixture (conftest) is
+built to catch.
 
 Two complementary shapes are used:
 
 1. Tests that consume the parametrized ``backend`` fixture and compare each backend's output
    to an expected literal — because the fixture runs once per backend, agreement with the
-   literal already proves cross-backend parity (RESEARCH Open Question 1).
+   literal already proves cross-backend parity.
 2. An in-process test that builds BOTH backends and asserts byte-identical sorted
    ``(reached_ids, frontier)`` / ``match_nodes`` directly from each, so the two are compared
    to each other, not only to a literal.
 
-Graphs (RESEARCH Open Question 1): diamond (which depth wins for the frontier), cycle
+Graphs: diamond (which depth wins for the frontier), cycle
 (termination + de-dup), and an over-bound chain (boundary frontier vs. empty full-closure
 frontier). All ids are normalized to ``str`` and sorted before comparison — the port leaves
-ordering to the core (BACK-04 §5).
+ordering to the core.
 
-DEF-02-01: a value-round-trip regression pins ladybug 0.17.1's brace/bracket-shaped-string
-coercion. As of Phase 3 (03-02 core value-encoding contract, base64-over-JSON) it is CLOSED:
-the regression is no longer an ``xfail`` but a PASSING assertion routed THROUGH ``MemoryCore``
+A value-round-trip regression pins ladybug 0.17.1's brace/bracket-shaped-string
+coercion, which the core's base64-over-JSON value encoding closes: the regression is a
+PASSING assertion routed THROUGH ``MemoryCore``
 (``revise`` encodes, ``get_revision_chain`` decodes) on BOTH backends — the encoding contract
 lives at the core boundary, not the bare port, so the regression is proven there.
 """
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
     from doxastica.ports import BackendPort
 
-# A structural edge type the ladybug BeliefState schema ships (02-02). Parity graphs use
+# A structural edge type the ladybug BeliefState schema ships. Parity graphs use
 # DEPENDS_ON so both backends accept the same edges over the same rel table.
 _DEPENDS_ON = "DEPENDS_ON"
 
@@ -51,23 +51,23 @@ def _node(backend: BackendPort, state_id: str, **props: Any) -> None:
     """
     Upsert a BeliefState node keyed by ``state_id`` (the PK), mirroring the id into props.
 
-    Both backends receive an IDENTICAL call (CR-01 fix): the ladybug adapter now derives the
+    Both backends receive an IDENTICAL call: the ladybug adapter now derives the
     MERGE key from the label's PK and EXCLUDES that PK column from the SET loop, so passing
     ``state_id`` in props is safe (it is the merge key, not a re-SET property). The in-memory
     oracle stores props verbatim, so mirroring ``state_id`` into props gives both backends a
     ``state_id`` field in ``match_nodes`` rows — true symmetric parity, no backend-specific
-    workaround (the old ``state_id``-stripping branch masked CR-01).
+    workaround.
     """
     backend.upsert_node("BeliefState", state_id, {"state_id": state_id, **props})
 
 
 def _scope(backend: BackendPort, scope_id: str, **props: Any) -> None:
-    """Upsert a ``Scope`` node keyed on its real PK ``scope_id`` (CR-01 coverage)."""
+    """Upsert a ``Scope`` node keyed on its real PK ``scope_id``."""
     backend.upsert_node("Scope", scope_id, {"scope_id": scope_id, **props})
 
 
 def _belief(backend: BackendPort, belief_id: str, **props: Any) -> None:
-    """Upsert a ``Belief`` node keyed on its real PK ``belief_id`` (CR-01 coverage)."""
+    """Upsert a ``Belief`` node keyed on its real PK ``belief_id``."""
     backend.upsert_node("Belief", belief_id, {"belief_id": belief_id, **props})
 
 
@@ -115,7 +115,7 @@ def _build_chain(backend: BackendPort) -> None:
 
 
 def test_diamond_full_closure_parity(backend: BackendPort) -> None:
-    """Diamond, unbounded: both backends reach {B,C,D} with an empty frontier (D-05)."""
+    """Diamond, unbounded: both backends reach {B,C,D} with an empty frontier."""
     _build_diamond(backend)
     reached, frontier = backend.traverse("A", frozenset({_DEPENDS_ON}), None)
     assert _reached_ids(reached) == ["B", "C", "D"], (
@@ -150,7 +150,7 @@ def test_diamond_d_depth_wins_parity(backend: BackendPort) -> None:
 
 
 def test_cycle_terminates_and_dedupes_parity(backend: BackendPort) -> None:
-    """Cycle A→B→C→A, unbounded: both reach the de-duplicated {B,C}; empty frontier (D-05)."""
+    """Cycle A→B→C→A, unbounded: both reach the de-duplicated {B,C}; empty frontier."""
     _build_cycle(backend)
     reached, frontier = backend.traverse("A", frozenset({_DEPENDS_ON}), None)
     assert _reached_ids(reached) == ["B", "C"], (
@@ -160,7 +160,7 @@ def test_cycle_terminates_and_dedupes_parity(backend: BackendPort) -> None:
 
 
 def test_over_bound_chain_frontier_parity(backend: BackendPort) -> None:
-    """Chain A→B→C→D, max_depth=2: reach {B,C}; C is the boundary frontier on both (D-05)."""
+    """Chain A→B→C→D, max_depth=2: reach {B,C}; C is the boundary frontier on both."""
     _build_chain(backend)
     reached, frontier = backend.traverse("A", frozenset({_DEPENDS_ON}), 2)
     assert _reached_ids(reached) == ["B", "C"], (
@@ -172,7 +172,7 @@ def test_over_bound_chain_frontier_parity(backend: BackendPort) -> None:
 
 
 def test_chain_full_closure_empty_frontier_parity(backend: BackendPort) -> None:
-    """Chain, max_depth=None: full closure {B,C,D} with an EMPTY frontier on both (D-05)."""
+    """Chain, max_depth=None: full closure {B,C,D} with an EMPTY frontier on both."""
     _build_chain(backend)
     reached, frontier = backend.traverse("A", frozenset({_DEPENDS_ON}), None)
     assert _reached_ids(reached) == ["B", "C", "D"]
@@ -180,7 +180,7 @@ def test_chain_full_closure_empty_frontier_parity(backend: BackendPort) -> None:
 
 
 def test_max_depth_zero_frontier_parity(backend: BackendPort) -> None:
-    """Chain, max_depth=0: reach nothing; start is the frontier on both backends (WR-02 / D-05)."""
+    """Chain, max_depth=0: reach nothing; start is the frontier on both backends."""
     _build_chain(backend)
     reached, frontier = backend.traverse("A", frozenset({_DEPENDS_ON}), 0)
     assert _reached_ids(reached) == [], (
@@ -192,7 +192,7 @@ def test_max_depth_zero_frontier_parity(backend: BackendPort) -> None:
 
 
 def test_max_depth_zero_no_out_edge_empty_frontier_parity(backend: BackendPort) -> None:
-    """A lone node, max_depth=0: empty reached AND empty frontier (no out-edge) on both (WR-02)."""
+    """A lone node, max_depth=0: empty reached AND empty frontier (no out-edge) on both."""
     _node(backend, "solo")
     reached, frontier = backend.traverse("solo", frozenset({_DEPENDS_ON}), 0)
     assert _reached_ids(reached) == [], f"a lone node reaches nothing; got {_reached_ids(reached)}"
@@ -202,9 +202,9 @@ def test_max_depth_zero_no_out_edge_empty_frontier_parity(backend: BackendPort) 
 
 
 # --------------------------------------------------------------------------------------------
-# D-05 reverse-direction (direction="in") parity: walk edges INTO start (predecessors). The
+# Reverse-direction (direction="in") parity: walk edges INTO start (predecessors). The
 # builders lay edges START->successor, so on the chain A->B->C->D the dependents-of-D query is
-# traverse("D", ..., direction="in"). These guard the get_impact cascade (Plan 03), which walks
+# traverse("D", ..., direction="in"). These guard the get_impact cascade, which walks
 # AGAINST the stored arrows. Every call passes `direction` as a KEYWORD argument; no existing
 # positional call above is touched (those guard the "out" default regression).
 # --------------------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ def test_chain_reverse_full_closure_parity(backend: BackendPort) -> None:
 
 def test_chain_reverse_from_source_is_empty_parity(backend: BackendPort) -> None:
     """
-    Chain A->B->C->D, direction='in': traverse('A') reaches {} (A has no in-edges) — Pitfall 2.
+    Chain A->B->C->D, direction='in': traverse('A') reaches {} (A has no in-edges).
 
     The asymmetric probe: a successor/predecessor swap (walking OUT under the 'in' label) would
     make this reach {B,C,D} instead of {}, so this is the test that catches a direction bug.
@@ -239,7 +239,7 @@ def test_reverse_max_depth_zero_frontier_parity(backend: BackendPort) -> None:
     """
     Chain, direction='in', max_depth=0: reach nothing; D is the frontier (flipped bound==0 probe).
 
-    Exercises the IN-edge bound==0 probe (Pitfall 3): D sits at the bound with an unexpanded
+    Exercises the IN-edge bound==0 probe: D sits at the bound with an unexpanded
     in-edge predecessor (C), so D is on the frontier; nothing is reached.
     """
     _build_chain(backend)
@@ -290,7 +290,7 @@ def test_reverse_over_bound_chain_frontier_parity(backend: BackendPort) -> None:
 
 def test_traverse_rejects_unknown_direction(backend: BackendPort) -> None:
     """
-    IN-02: an out-of-set ``direction`` raises ``ValueError`` on BOTH backends.
+    An out-of-set ``direction`` raises ``ValueError`` on BOTH backends.
 
     The ``Literal["in","out"]`` is only statically enforced; a runtime caller that bypasses the
     type (or a typo'd internal call) must get a signal, not a silent fall-through to the outgoing
@@ -308,7 +308,7 @@ def test_traverse_rejects_unknown_direction(backend: BackendPort) -> None:
 
 
 def test_scope_upsert_parity(backend: BackendPort) -> None:
-    """``Scope`` nodes upsert+match on their real PK ``scope_id`` on both backends (CR-01)."""
+    """``Scope`` nodes upsert+match on their real PK ``scope_id`` on both backends."""
     _scope(backend, "world", is_world=True)
     _scope(backend, "local", is_world=False)
     all_ids = sorted(str(r["scope_id"]) for r in backend.match_nodes("Scope", {}))
@@ -318,7 +318,7 @@ def test_scope_upsert_parity(backend: BackendPort) -> None:
 
 
 def test_belief_upsert_parity(backend: BackendPort) -> None:
-    """``Belief`` nodes upsert+match on their real PK ``belief_id`` on both backends (CR-01)."""
+    """``Belief`` nodes upsert+match on their real PK ``belief_id`` on both backends."""
     _belief(backend, "b1")
     _belief(backend, "b2")
     all_ids = sorted(str(r["belief_id"]) for r in backend.match_nodes("Belief", {}))
@@ -326,7 +326,7 @@ def test_belief_upsert_parity(backend: BackendPort) -> None:
 
 
 def test_match_nodes_and_exact_parity(backend: BackendPort) -> None:
-    """``match_nodes`` AND-exact results are identical across backends, sorted (D-05)."""
+    """``match_nodes`` AND-exact results are identical across backends, sorted."""
     _node(backend, "n1", status="active")
     _node(backend, "n2", status="active")
     _node(backend, "n3", status="retracted")
@@ -374,7 +374,7 @@ def test_both_backends_reverse_chain_byte_identical() -> None:
 
     Mirrors test_both_backends_diamond_byte_identical for the reverse walk: on the chain
     A->B->C->D, traverse('D', ..., max_depth=2, direction='in') must be byte-identical across
-    the in-memory oracle and the ladybug adapter (D-05 reverse-direction parity).
+    the in-memory oracle and the ladybug adapter.
     """
     results: dict[str, tuple[list[str], list[str]]] = {}
     for name, be in _both_backends():
@@ -401,13 +401,13 @@ def test_both_backends_match_nodes_byte_identical() -> None:
 
 
 # --------------------------------------------------------------------------------------------
-# WR-02: is_world BOOLEAN round-trip through the PRODUCTION write path (get_or_create_scope).
+# is_world BOOLEAN round-trip through the PRODUCTION write path (get_or_create_scope).
 # --------------------------------------------------------------------------------------------
 
 
 def test_is_world_boolean_round_trips_production_write_path() -> None:
     """
-    Pin the ``is_world`` BOOLEAN round-trip on the PRODUCTION writer for both backends (WR-02).
+    Pin the ``is_world`` BOOLEAN round-trip on the PRODUCTION writer for both backends.
 
     ``MemoryCore.get_or_create_scope`` is the only production code path that writes ``is_world``;
     the prior parity coverage (``test_scope_upsert_parity``) only inserted the boolean via the bare
@@ -417,7 +417,7 @@ def test_is_world_boolean_round_trips_production_write_path() -> None:
     filters ``match_nodes("Scope", {"is_world": ...})`` with BOTH boolean literals — proving the
     ``BOOLEAN`` column round-trips (no coercion) on the production write path, so a future
     ``query_scope``/``get_scope_at`` that filters on ``is_world`` inherits a TESTED boolean parity
-    rather than the latent coercion surface the reviewer flagged. (Note: per D-02 / Pitfall 4 the
+    rather than the latent coercion surface the reviewer flagged. (Note: the
     core still DERIVES ``is_world`` from ``scope_id`` and never trusts the stored column — see
     ``core.py``; this test guards the stored-column parity without weakening that derive contract.)
     """
@@ -450,7 +450,7 @@ def test_is_world_boolean_round_trips_production_write_path() -> None:
 
 
 # --------------------------------------------------------------------------------------------
-# DEF-02-01 regression: JSON-object-shaped STRING value round-trip.
+# 01 regression: JSON-object-shaped STRING value round-trip.
 # --------------------------------------------------------------------------------------------
 
 
@@ -459,14 +459,14 @@ _SHAPED_VALUE: dict[str, int] = {"x": 2}  # a brace-shaped value (the value-opac
 
 def _assert_value_round_trips(backend: BackendPort) -> None:
     """
-    Assert a brace-shaped ``value`` round-trips byte-identically THROUGH ``MemoryCore`` (DEF-02-01).
+    Assert a brace-shaped ``value`` round-trips byte-identically THROUGH ``MemoryCore``.
 
     Routed through the CORE encode/decode boundary (``revise`` writes via ``_encode_value``;
     ``get_revision_chain`` hydrates via ``_decode_value``) — NOT the bare port. The encoding
-    contract that closes the ladybug brace/bracket coercion lives in ``core.py`` (03-02:
-    base64-over-JSON), so the regression is proven at the core boundary, where the fix applies, on
+    contract that closes the ladybug brace/bracket coercion lives in ``core.py``
+    (base64-over-JSON), so the regression is proven at the core boundary, where the fix applies, on
     whatever backend the caller supplies. A bare ``backend.upsert_node`` would still coerce on
-    ladybug — that is the deliberately-rejected level (PATTERNS Flag 3).
+    ladybug — that is the deliberately-rejected level.
     """
     core = MemoryCore(backend)
     state = core.revise("alice", "b1", _SHAPED_VALUE, uuid.uuid7())
@@ -481,7 +481,7 @@ def _assert_value_round_trips(backend: BackendPort) -> None:
 
 
 def test_value_string_round_trips_memory() -> None:
-    """In-memory backend round-trips a brace-shaped value verbatim through the core (DEF-02-01)."""
+    """In-memory backend round-trips a brace-shaped value verbatim through the core."""
     from doxastica.backends.memory import InMemoryBackend
 
     _assert_value_round_trips(InMemoryBackend())
@@ -489,13 +489,11 @@ def test_value_string_round_trips_memory() -> None:
 
 def test_value_string_round_trips_ladybug() -> None:
     """
-    DEF-02-01 CLOSED: a brace-shaped value round-trips through the core on ladybug (was xfail).
+    A brace-shaped value round-trips through the core on ladybug.
 
     Ladybug 0.17.1 coerces brace/bracket-shaped STRING params to STRUCT/LIST at the bare port; the
-    Phase-3 core value-encoding contract (03-02, base64-over-JSON in ``_encode_value``) resolves it.
-    This regression — formerly a visible ``xfail`` — is now a PASSING assertion routed through
-    ``MemoryCore.revise`` + ``get_revision_chain`` on both backends, mirroring the Phase-2
-    security-verification flip discipline (xfail → passing once the control closes).
+    core's value encoding (base64-over-JSON in ``_encode_value``) prevents it. The assertion is
+    routed through ``MemoryCore.revise`` + ``get_revision_chain``.
     """
     lb = pytest.importorskip("ladybug")
     from doxastica.backends.ladybug import LadybugBackend

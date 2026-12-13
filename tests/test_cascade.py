@@ -1,29 +1,26 @@
 """
-``MemoryCore.add_edge`` mechanism tests (EDGE-01, D-06/D-07) — both backends.
+``MemoryCore.add_edge`` and ``get_impact`` mechanism tests, on both backends.
 
-This file is the mechanism suite for the public edge-creation seam. It is a NEW file that
-composes two existing idioms rather than re-scaffolding them:
+The suite composes two existing idioms:
 
 - the parametrized ``backend`` fixture (``tests/conftest.py``) and the ``_both_backends`` /
   ``_reached_ids`` normalization idiom (``tests/test_backend_parity.py``), so every case runs
   on BOTH the in-memory oracle and the ladybug reference backend;
 - ``MemoryCore(InMemoryBackend())`` (pure DI) for zero-dependency construction.
 
-Scope (this plan, 05-02): ``add_edge`` ONLY. ``get_impact`` lands in plan 05-03 and will EXTEND
-this file. The AGM Relevance/Core-Retainment POSTULATE tests are Phase 7 — NOT here; these tests
-pin the MECHANISM (idempotency, the closed-``EdgeType`` seam, and the D-07 silent-no-op).
+The AGM Relevance/Core-Retainment POSTULATE tests live elsewhere; these tests pin the
+MECHANISM (idempotency, the closed-``EdgeType`` seam, and the missing-endpoint silent no-op).
 
-D-06: ``add_edge`` is a near-passthrough to the backend's idempotent ``add_edge`` inside exactly
+``add_edge`` is a near-passthrough to the backend's idempotent ``add_edge`` inside exactly
 ONE ``unit_of_work``; the public signature takes the closed ``EdgeType`` enum (only the three
-generic types are layable via the public seam). D-07: NO endpoint-existence validation — a
+generic types are layable via the public seam). There is NO endpoint-existence validation — a
 missing endpoint is a SILENT NO-OP (the port's MATCH...MERGE matches nothing); it is the INTENDED
 mechanism, pinned here by ``test_add_edge_missing_endpoint_is_silent_no_op``, NOT a bug to fix.
 
-Observation note (independent of plan 05-01's ``direction`` param): the primary observation of a
-laid edge uses a ``direction="out"`` traverse FROM the dependent node (``traverse(b, {DEPENDS_ON},
-None)`` reaches ``a``), which composes only on pre-existing outgoing-traversal behaviour. A
-``direction="in"`` cross-check (``traverse(a, ..., direction="in")`` reaches ``b``) is included
-too — plan 05-01 already landed the kwarg, so both assertions hold now.
+The primary observation of a laid edge uses a ``direction="out"`` traverse FROM the dependent node
+(``traverse(b, {DEPENDS_ON}, None)`` reaches ``a``), which composes only on pre-existing
+outgoing-traversal behaviour. A ``direction="in"`` cross-check (``traverse(a, ..., direction="in")``
+reaches ``b``) is included too.
 """
 
 from __future__ import annotations
@@ -86,7 +83,7 @@ def test_add_edge_lays_typed_edge(backend: BackendPort) -> None:
     assert _reached_ids(out_reached) == [str(a.state_id)], (
         f"out-traverse from b must reach a; got {_reached_ids(out_reached)}"
     )
-    # cross-check (plan 05-01 direction kwarg, already landed): in-traverse INTO a reaches b.
+    # cross-check: in-traverse INTO a reaches b.
     in_reached, _ = backend.traverse(
         str(a.state_id), frozenset({EdgeType.DEPENDS_ON}), None, direction="in"
     )
@@ -96,7 +93,7 @@ def test_add_edge_lays_typed_edge(backend: BackendPort) -> None:
 
 
 def test_add_edge_is_idempotent(backend: BackendPort) -> None:
-    """Double-add with identical args yields exactly one edge (no dup, no raise) — D-06."""
+    """Double-add with identical args yields exactly one edge (no dup, no raise)."""
     core = MemoryCore(backend)
     a, b = _two_beliefs(core)
     core.add_edge(b.state_id, a.state_id, EdgeType.DEPENDS_ON)
@@ -122,11 +119,11 @@ def test_add_edge_each_generic_type(backend: BackendPort, edge_type: EdgeType) -
 
 
 def test_add_edge_missing_endpoint_is_silent_no_op(backend: BackendPort) -> None:
-    """add_edge to a non-existent endpoint creates no edge and raises nothing (D-07 PIN)."""
+    """add_edge to a non-existent endpoint creates no edge and raises nothing."""
     core = MemoryCore(backend)
     real = core.revise("s", "b", 1, uuid.uuid7())
     ghost = uuid.uuid7()  # never created
-    core.add_edge(real.state_id, ghost, EdgeType.DEPENDS_ON)  # must NOT raise (D-07)
+    core.add_edge(real.state_id, ghost, EdgeType.DEPENDS_ON)  # must NOT raise
     # no usable edge was laid — out-traverse from real reaches nothing (the MERGE matched nothing).
     reached, _ = backend.traverse(str(real.state_id), frozenset({EdgeType.DEPENDS_ON}), None)
     assert _reached_ids(reached) == [], (
@@ -163,15 +160,14 @@ def test_add_edge_idempotency_both_backends_agree() -> None:
 
 
 # ============================================================================================
-# get_impact mechanism + property tests (EDGE-02, D-01..D-05) — plan 05-03.
+# get_impact mechanism + property tests.
 #
 # get_impact(X) returns the transitive set of BeliefStates that DEPEND ON X (its downstream
-# dependents, D-01), reached EXCLUDES X (D-02), over EXACTLY {DEPENDS_ON, DERIVED_FROM} (D-03 —
-# SUPERSEDES excluded), via the direction="in" walk (D-04/D-05). The single most likely parity
-# bug (RESEARCH Pitfall 1): ladybug `traverse` returns state_id-only rows while in-memory returns
-# full props, so get_impact MUST re-fetch full props via match_nodes before hydrating — the
-# full-hydration parity case below is the guard. The asymmetric dependents-only case is the
-# direction guard (RESEARCH Pitfall 2 — a successor/predecessor swap).
+# dependents), reached EXCLUDES X, over EXACTLY {DEPENDS_ON, DERIVED_FROM}
+# (SUPERSEDES excluded), via the direction="in" walk. `traverse` returns only ids, so
+# get_impact MUST re-fetch full props via match_nodes before hydrating — the full-hydration
+# parity case below is the guard. The asymmetric dependents-only case is the
+# direction guard (a successor/predecessor swap).
 # ============================================================================================
 
 
@@ -185,7 +181,7 @@ def _impact_belief_ids(impact: ImpactResult) -> list[str]:
     Normalize ``reached`` to sorted ``belief_id``s — the backend-STABLE cross-backend projection.
 
     The two backends mint INDEPENDENT ``state_id`` UUID7s for the same logical graph, so raw
-    ``state_id`` comparison across backends is meaningless (the 05-02 parity lesson). Each belief in
+    ``state_id`` comparison across backends is meaningless. Each belief in
     these tests has a stable literal ``belief_id`` (``ba``/``bb``/``b0``/``b1``/…), so projecting
     ``reached`` to its belief_ids yields a shape both backends MUST agree on.
     """
@@ -233,7 +229,7 @@ def test_get_impact_dependents_only_parity() -> None:
 
 def test_get_impact_reached_store_divergence_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    IN-01: a reached node that fails re-fetch is a store divergence — get_impact RAISES, not skips.
+    A reached node that fails re-fetch is a store divergence — get_impact RAISES, not skips.
 
     ``traverse`` only reaches REAL nodes via REAL edges, so an empty ``match_nodes`` re-fetch of a
     reached ``state_id`` is an invariant breach (the very parity bug the hydration guard exists to
@@ -257,29 +253,29 @@ def test_get_impact_reached_store_divergence_raises(monkeypatch: pytest.MonkeyPa
 
 
 def test_get_impact_derived_from_included_parity(backend: BackendPort) -> None:
-    """A positive DERIVED_FROM case: get_impact crosses DERIVED_FROM edges too (D-03 REQUIRED)."""
+    """A positive DERIVED_FROM case: get_impact crosses DERIVED_FROM edges too."""
     core = MemoryCore(backend)
     a = core.revise("s", "ba", 1, uuid.uuid7())
     b = core.revise("s", "bb", 2, uuid.uuid7())
     core.add_edge(b.state_id, a.state_id, EdgeType.DERIVED_FROM)  # B --DERIVED_FROM--> A
     assert _impact_ids(core.get_impact(a.state_id)) == [str(b.state_id)], (
-        "DERIVED_FROM is a cascade edge (D-03) — A's dependent B must be reached"
+        "DERIVED_FROM is a cascade edge — A's dependent B must be reached"
     )
 
 
 def test_get_impact_excludes_start(backend: BackendPort) -> None:
-    """Reached never contains the start node itself (D-02)."""
+    """Reached never contains the start node itself."""
     core = MemoryCore(backend)
     states = _chain_of_dependents(core, 3)
     for s in states:
         impact = core.get_impact(s.state_id)
         assert s.state_id not in {r.state_id for r in impact.reached}, (
-            f"get_impact({s.state_id}) must EXCLUDE the start node (D-02)"
+            f"get_impact({s.state_id}) must EXCLUDE the start node"
         )
 
 
 def test_get_impact_supersedes_excluded_parity(backend: BackendPort) -> None:
-    """A SUPERSEDES-only revision spine contributes NOTHING to get_impact (D-03 — excluded)."""
+    """A SUPERSEDES-only revision spine contributes NOTHING to get_impact (excluded)."""
     core = MemoryCore(backend)
     # lay a revision spine: three revisions of the same belief link via internal SUPERSEDES edges.
     s1 = core.revise("s", "spine", 1, uuid.uuid7())
@@ -289,12 +285,12 @@ def test_get_impact_supersedes_excluded_parity(backend: BackendPort) -> None:
     # any spine node returns () — following SUPERSEDES would report a belief's own version history.
     for s in (s1, s2, s3):
         assert core.get_impact(s.state_id).reached == (), (
-            f"SUPERSEDES is excluded from the cascade (D-03); get_impact({s.state_id}) must be ()"
+            f"SUPERSEDES is excluded from the cascade; get_impact({s.state_id}) must be ()"
         )
 
 
 def test_get_impact_full_closure_parity() -> None:
-    """depth=None ⇒ full closure {all later dependents}, empty frontier, truncated=False (D-02)."""
+    """depth=None ⇒ full closure {all later dependents}, empty frontier, truncated=False."""
     results: dict[str, tuple[list[str], bool, int]] = {}
     for name, be in _both_backends():
         core = MemoryCore(be)
@@ -371,7 +367,7 @@ def test_get_impact_terminates_on_cycle(depth: int | None) -> None:
     core.add_edge(a.state_id, b.state_id, EdgeType.DEPENDS_ON)  # B <- A (cycle)
     result = core.get_impact(a.state_id, depth)  # must terminate
     ids = [s.state_id for s in result.reached]
-    assert a.state_id not in ids, "reached excludes the start (D-02) even through a cycle"
+    assert a.state_id not in ids, "reached excludes the start even through a cycle"
     assert len(ids) == len(set(ids)), "reached is de-duplicated even through a cycle"
 
 

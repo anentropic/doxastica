@@ -1,18 +1,11 @@
 """
-LadybugDB reference-adapter tests — ownership, isolation, bootstrap, and SC4 confirmations.
+LadybugDB reference-adapter tests.
 
-House style copied from ``test_port_distinct.py`` / ``test_backend_memory.py``: small focused
-functions, a docstring naming the requirement/decision ID, and direct ``assert``s with
-actionable messages. The whole module is gated on ``pytest.importorskip("ladybug")`` so the
-base-install CI job (ladybug ABSENT) skips it cleanly while the full job exercises it.
+They cover connection ownership, namespace isolation, schema bootstrap, the five port
+primitives over Cypher, and units of work.
 
-Task 1: ``test_ownership`` (CONN-01 / R19), ``test_namespace_isolation`` (CONN-02),
-``test_namespace_rejects_unsafe`` (D-04 / T-02-01), ``test_bootstrap_idempotent`` (CONN-03).
-
-Task 2 (SC4 confirmations): ``test_five_primitives`` (BACK-02),
-``test_upsert_and_edge_idempotent``, ``test_traverse_cycle_safe`` (Pitfall 3),
-``test_traverse_unbounded_empty_frontier`` (Pitfall 1), ``test_traverse_bounded_frontier``,
-``test_unit_of_work_rollback`` (A2) — port unchanged, SC4 confirmed.
+The whole module is gated on ``pytest.importorskip("ladybug")``, so the CI job without
+ladybug skips it cleanly while the full job exercises it.
 """
 
 import time
@@ -32,13 +25,13 @@ _MAPPING = 2**30
 
 
 def test_ownership() -> None:
-    """Injected connections survive ``close()``; self-managed ones are closed (CONN-01 / R19)."""
+    """Injected connections survive ``close()``; self-managed ones are closed."""
     # Injected (owns_conn=False): the backend must NOT close the tenant's connection.
     injected_db = lb.Database(max_db_size=_MAPPING)
     injected_conn = lb.Connection(injected_db)
     injected_backend = LadybugBackend(injected_conn, namespace="dx", owns_conn=False)
     injected_backend.close()
-    # Still usable after close() — proves the injected handle was left open (R19).
+    # Still usable after close() — proves the injected handle was left open.
     injected_conn.execute("RETURN 1 AS one")
 
     # Self-managed (owns_conn=True via open()): the backend owns and closes its connection.
@@ -55,7 +48,7 @@ def test_ownership() -> None:
 
 
 def test_namespace_isolation() -> None:
-    """Two namespaces coexist in one DB with no cross-reads (CONN-02)."""
+    """Two namespaces coexist in one DB with no cross-reads."""
     db = lb.Database(max_db_size=_MAPPING)
     conn_a = lb.Connection(db)
     conn_b = lb.Connection(db)
@@ -81,14 +74,14 @@ def test_namespace_isolation() -> None:
 
 @pytest.mark.parametrize("bad", ["has space", "with'quote", "with-hyphen", "1leading_digit", ""])
 def test_namespace_rejects_unsafe(bad: str) -> None:
-    """An unsafe namespace raises ValueError BEFORE any DDL runs (D-04 / T-02-01)."""
+    """An unsafe namespace raises ValueError BEFORE any DDL runs."""
     conn = lb.Connection(lb.Database(max_db_size=_MAPPING))
     with pytest.raises(ValueError, match="namespace must match"):
         LadybugBackend(conn, namespace=bad, owns_conn=False)
 
 
 def test_bootstrap_idempotent() -> None:
-    """Re-running bootstrap on a shared DB (same namespace) raises no error (CONN-03)."""
+    """Re-running bootstrap on a shared DB (same namespace) raises no error."""
     db = lb.Database(max_db_size=_MAPPING)
     conn = lb.Connection(db)
     first = LadybugBackend(conn, namespace="dx", owns_conn=False)
@@ -110,7 +103,7 @@ def _ids(rows: list[dict[str, object]]) -> list[str]:
 
 
 def test_five_primitives() -> None:
-    """upsert, add_edge, match_nodes, traverse work end-to-end over LadybugDB (BACK-02)."""
+    """upsert, add_edge, match_nodes, traverse work end-to-end over LadybugDB."""
     be = _memory()
     be.upsert_node("BeliefState", "s1", {"status": "active"})
     be.upsert_node("BeliefState", "s2", {"status": "active"})
@@ -118,7 +111,7 @@ def test_five_primitives() -> None:
 
     matched = be.match_nodes("BeliefState", {"state_id": "s1"})
     assert _ids(matched) == ["s1"], f"match_nodes must find s1 by its primary id; got {matched}"
-    assert matched[0]["status"] == "active", "match_nodes returns the stored props (D-04)"
+    assert matched[0]["status"] == "active", "match_nodes returns the stored props"
 
     reached, _ = be.traverse("s1", frozenset({"DEPENDS_ON"}), None)
     assert sorted(reached) == ["s2"], f"traverse from s1 must reach s2; got {reached}"
@@ -126,7 +119,7 @@ def test_five_primitives() -> None:
 
 
 def test_upsert_and_edge_idempotent() -> None:
-    """Double upsert = 1 node; double add_edge = 1 edge (BACK-02; MERGE, not CREATE)."""
+    """Double upsert = 1 node; double add_edge = 1 edge (MERGE, not CREATE)."""
     be = _memory()
     be.upsert_node("BeliefState", "s1", {"status": "active"})
     be.upsert_node("BeliefState", "s1", {"status": "retracted"})  # re-upsert SET-updates props
@@ -145,7 +138,7 @@ def test_upsert_and_edge_idempotent() -> None:
 
 
 def test_traverse_cycle_safe() -> None:
-    """A 3-node cycle terminates with the de-duplicated reachable set (SC4 / Pitfall 3)."""
+    """A 3-node cycle terminates with the de-duplicated reachable set."""
     be = _memory()
     for nid in ("a", "b", "c"):
         be.upsert_node("BeliefState", nid, {})
@@ -161,7 +154,7 @@ def test_traverse_cycle_safe() -> None:
 
 
 def test_traverse_unbounded_empty_frontier() -> None:
-    """``max_depth=None`` returns the full closure with an EMPTY frontier (SC4 / Pitfall 1)."""
+    """``max_depth=None`` returns the full closure with an EMPTY frontier."""
     be = _memory()
     for nid in ("a", "b", "c", "d"):
         be.upsert_node("BeliefState", nid, {})
@@ -177,7 +170,7 @@ def test_traverse_unbounded_empty_frontier() -> None:
 
 
 def test_traverse_bounded_frontier() -> None:
-    """A chain longer than ``max_depth`` yields the boundary frontier (SC4)."""
+    """A chain longer than ``max_depth`` yields the boundary frontier."""
     be = _memory()
     for nid in ("a", "b", "c", "d"):
         be.upsert_node("BeliefState", nid, {})
@@ -195,10 +188,10 @@ def test_traverse_bounded_frontier() -> None:
 
 
 def test_upsert_scope_and_belief_use_their_own_pk() -> None:
-    """Scope/Belief upsert+match on their real PK columns, not a hardcoded state_id (CR-01)."""
+    """Scope/Belief upsert+match on their real PK columns, not a hardcoded state_id."""
     be = _memory()
-    # Scope's PK is `scope_id`; Belief's is `belief_id`. Before CR-01 these MERGEd on a
-    # non-existent `state_id` column and errored (or silently lost the PK uniqueness guarantee).
+    # Scope's PK is `scope_id`; Belief's is `belief_id`. Merging on a hardcoded
+    # `state_id` column would error here (or silently lose the PK uniqueness guarantee).
     be.upsert_node("Scope", "world", {"is_world": True})
     be.upsert_node("Scope", "world", {"is_world": True})  # idempotent on the real PK
     be.upsert_node("Belief", "b1", {})
@@ -211,10 +204,10 @@ def test_upsert_scope_and_belief_use_their_own_pk() -> None:
 
 
 def test_upsert_tolerates_pk_in_props() -> None:
-    """Passing the PK inside props is safe — it is the merge key, never re-SET (WR-01)."""
+    """Passing the PK inside props is safe — it is the merge key, never re-SET."""
     be = _memory()
-    # Before WR-01 this raised: `SET n.state_id = $p0` re-SETs the merge key. Now the PK is
-    # excluded from the SET loop, so the call (and a re-upsert) succeed.
+    # `SET n.state_id = $p0` would re-SET the merge key, which Ladybug rejects; the PK is
+    # left out of the SET loop, so the call (and a re-upsert) succeed.
     be.upsert_node("BeliefState", "s1", {"state_id": "s1", "status": "active"})
     be.upsert_node("BeliefState", "s1", {"state_id": "s1", "status": "retracted"})
     rows = be.match_nodes("BeliefState", {})
@@ -224,7 +217,7 @@ def test_upsert_tolerates_pk_in_props() -> None:
 
 
 def test_traverse_max_depth_zero() -> None:
-    """max_depth=0 reaches nothing; start is the frontier iff it has an out-edge (WR-02)."""
+    """max_depth=0 reaches nothing; start is the frontier iff it has an out-edge."""
     be = _memory()
     be.upsert_node("BeliefState", "a", {})
     be.upsert_node("BeliefState", "b", {})
@@ -245,7 +238,7 @@ def test_traverse_max_depth_zero() -> None:
 
 
 def test_traverse_negative_depth_raises_valueerror() -> None:
-    """A negative max_depth raises ValueError (WR-03: a real raise survives python -O)."""
+    """A negative max_depth raises ValueError (a real raise, which survives python -O)."""
     be = _memory()
     be.upsert_node("BeliefState", "a", {})
     with pytest.raises(ValueError, match="max_depth must be non-negative"):
@@ -254,7 +247,7 @@ def test_traverse_negative_depth_raises_valueerror() -> None:
 
 
 def test_unit_of_work_rollback() -> None:
-    """A write inside a ``unit_of_work`` that raises is discarded (A2 / BACK-02)."""
+    """A write inside a ``unit_of_work`` that raises is discarded."""
     be = _memory()
     be.upsert_node("BeliefState", "a", {})
     with pytest.raises(RuntimeError, match="boom"), be.unit_of_work():
@@ -510,7 +503,7 @@ def test_unit_of_work_notes_a_rollback_that_fails() -> None:
 
 
 def test_unit_of_work_persists_on_success() -> None:
-    """A ``unit_of_work`` that completes normally commits its writes (BACK-02)."""
+    """A ``unit_of_work`` that completes normally commits its writes."""
     be = _memory()
     with be.unit_of_work():
         be.upsert_node("BeliefState", "a", {})
