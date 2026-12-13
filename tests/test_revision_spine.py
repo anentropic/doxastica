@@ -177,7 +177,7 @@ def test_revision_chain_order(backend: BackendPort) -> None:
 
 
 # --------------------------------------------------------------------------------------------
-# 01 — a JSON-object-shaped (brace) value round-trips byte-identically through the core.
+# A JSON-object-shaped (brace) value round-trips byte-identically through the core.
 # --------------------------------------------------------------------------------------------
 
 

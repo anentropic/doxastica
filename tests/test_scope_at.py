@@ -20,8 +20,6 @@ Two load-bearing conventions, inherited verbatim from ``tests/test_query_scope.p
 This file holds two halves. The example-test half is the cut-rewind regression guard for the
 central trap. The operational-fold half — the ``RuleBasedStateMachine`` + the ``fold(ops, as_of)``
 oracle — lives here too, below.
-
-Do NOT weaken these tests to make them pass; each one fails only for a real reason.
 """
 
 from __future__ import annotations

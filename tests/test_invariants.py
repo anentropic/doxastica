@@ -239,7 +239,7 @@ class _SpineMachine(RuleBasedStateMachine):
         # Observability guard for the STATEFUL-oracle surface: emit BEFORE mirroring the op,
         # when this write flips the CURRENT winning stance of an already-asserted belief. This makes
         # ``--hypothesis-show-statistics`` document that the differing-stance discriminating path
-        # through the (``Entry`` / ``_shadow_base``) widening is actually generated.
+        # through the ``Entry`` / ``_shadow_base`` stance comparison is actually generated.
         has_cur, _v, cur_stance = self._shadow_current(scope_id, belief_id)
         if has_cur and cur_stance is not stance:
             event("write flips the current stance of an existing belief")

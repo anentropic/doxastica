@@ -57,7 +57,7 @@ def test_recovery_does_not_hold_for_belief_bases() -> None:
 
     The counterexample base: the naive ``{p, q}`` base
     does NOT bite, because an independent ``q`` survives contraction of ``p`` and yields an
-    erroneous XPASS). A SINGLE belief ``p`` re-asserted at a NEW value is the honest base:
+    erroneous XPASS. A SINGLE belief ``p`` re-asserted at a NEW value is the honest base:
     ``revise(p, "v") → contract(p) → revise(p, "vprime")``. Closed-set Recovery would DEMAND
     the observed base equal the pre-contraction base ``{"p": "v"}``; the superseded chain
     correctly DENIES it (the observed base is ``{"p": "vprime"}`` — superseded content is

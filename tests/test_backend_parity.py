@@ -20,11 +20,10 @@ Graphs: diamond (which depth wins for the frontier), cycle
 frontier). All ids are normalized to ``str`` and sorted before comparison — the port leaves
 ordering to the core.
 
-A value-round-trip regression pins ladybug 0.17.1's brace/bracket-shaped-string
-coercion, which the core's base64-over-JSON value encoding closes: the regression is a
-PASSING assertion routed THROUGH ``MemoryCore``
-(``revise`` encodes, ``get_revision_chain`` decodes) on BOTH backends — the encoding contract
-lives at the core boundary, not the bare port, so the regression is proven there.
+A value-round-trip regression pins ladybug 0.17.1's brace/bracket-shaped-string coercion, which the
+core's base64-over-JSON value encoding closes: the regression is asserted through ``MemoryCore``
+(``revise`` encodes, ``get_revision_chain`` decodes) on BOTH backends — the encoding contract lives
+at the core boundary, not the bare port, so the regression is proven there.
 """
 
 from __future__ import annotations
@@ -51,7 +50,7 @@ def _node(backend: BackendPort, state_id: str, **props: Any) -> None:
     """
     Upsert a BeliefState node keyed by ``state_id`` (the PK), mirroring the id into props.
 
-    Both backends receive an IDENTICAL call: the ladybug adapter now derives the
+    Both backends receive an IDENTICAL call: the ladybug adapter derives the
     MERGE key from the label's PK and EXCLUDES that PK column from the SET loop, so passing
     ``state_id`` in props is safe (it is the merge key, not a re-SET property). The in-memory
     oracle stores props verbatim, so mirroring ``state_id`` into props gives both backends a
@@ -450,7 +449,7 @@ def test_is_world_boolean_round_trips_production_write_path() -> None:
 
 
 # --------------------------------------------------------------------------------------------
-# 01 regression: JSON-object-shaped STRING value round-trip.
+# Regression: JSON-object-shaped STRING value round-trip.
 # --------------------------------------------------------------------------------------------
 
 
