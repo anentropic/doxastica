@@ -74,9 +74,7 @@ the failure boundary more actionable:
 
 ```python
 # In _bootstrap_schema, after CREATE NODE TABLE IF NOT EXISTS:
-rows = self._exec(
-    f"CALL table_info('{ns}_BeliefState') RETURN *"
-)
+rows = self._exec(f"CALL table_info('{ns}_BeliefState') RETURN *")
 columns = {r["name"] for r in self._rows(rows)}
 if "stance" not in columns:
     raise RuntimeError(

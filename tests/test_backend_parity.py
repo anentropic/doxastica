@@ -29,7 +29,7 @@ at the core boundary, not the bare port, so the regression is proven there.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -302,7 +302,7 @@ def test_traverse_rejects_unknown_direction(backend: BackendPort) -> None:
             "D",
             frozenset({_DEPENDS_ON}),
             None,
-            direction="sideways",  # pyright: ignore[reportArgumentType]  # deliberately invalid
+            direction=cast("Any", "sideways"),  # deliberately invalid
         )
 
 

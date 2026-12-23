@@ -21,7 +21,7 @@ def _value(props: dict[str, object]) -> str:
     Pull the stable ``id`` field used to identify a returned node row in assertions.
 
     Returns the id as ``str`` (every node in these tests is keyed by a string ``id``) so
-    ``sorted(...)`` receives a ``SupportsRichComparison`` iterable under basedpyright strict,
+    ``sorted(...)`` receives a ``SupportsRichComparison`` iterable for the type checker,
     which covers the tests as well as ``src/``.
     """
     value = props["id"]
@@ -170,7 +170,7 @@ def test_memory_core_unit_of_work_composes_backend() -> None:
     from doxastica.core import MemoryCore
 
     core = MemoryCore(InMemoryBackend())
-    backend = core._backend  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    backend = core._backend  # noqa: SLF001
     assert isinstance(backend, InMemoryBackend)
     with core.unit_of_work():
         backend.upsert_node("Belief", "a", {"id": "a"})

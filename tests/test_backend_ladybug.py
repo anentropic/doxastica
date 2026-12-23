@@ -9,6 +9,7 @@ ladybug skips it cleanly while the full job exercises it.
 """
 
 import time
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -17,6 +18,9 @@ from doxastica import InMemoryBackend
 lb = pytest.importorskip("ladybug")
 
 from doxastica.backends.ladybug import LadybugBackend  # noqa: E402
+
+if TYPE_CHECKING:
+    from ladybug import Connection, Database
 
 # Ladybug maps 8 TiB per database by default, and a test's caught exceptions can keep its
 # database alive until the garbage collector runs: a few dozen of those exhaust a 47-bit address
@@ -36,8 +40,8 @@ def test_ownership() -> None:
 
     # Self-managed (owns_conn=True via open()): the backend owns and closes its connection.
     owned_backend = LadybugBackend.open(":memory:", namespace="dx")
-    owned_conn = owned_backend._conn  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    owned_db = owned_backend._db  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    owned_conn = owned_backend._conn  # noqa: SLF001
+    owned_db = owned_backend._db  # noqa: SLF001
     owned_backend.close()
     with pytest.raises(RuntimeError, match="closed"):
         owned_conn.execute("RETURN 1 AS one")
@@ -61,8 +65,10 @@ def test_namespace_isolation() -> None:
 
     res_a = conn_a.execute("MATCH (n:a_BeliefState) RETURN n.state_id AS s")
     res_b = conn_b.execute("MATCH (n:b_BeliefState) RETURN n.state_id AS s")
-    ids_a = [r["s"] for r in res_a.rows_as_dict().get_all()]
-    ids_b = [r["s"] for r in res_b.rows_as_dict().get_all()]
+    # one statement each, so one result each; rows_as_dict() makes the rows dicts
+    assert isinstance(res_a, lb.QueryResult) and isinstance(res_b, lb.QueryResult)
+    ids_a = [r["s"] for r in cast("list[dict[str, Any]]", res_a.rows_as_dict().get_all())]
+    ids_b = [r["s"] for r in cast("list[dict[str, Any]]", res_b.rows_as_dict().get_all())]
     assert ids_a == ["in_a"], f"namespace 'a' must see only its own node; got {ids_a}"
     assert ids_b == ["in_b"], f"namespace 'b' must see only its own node; got {ids_b}"
     # The closed subgraphs do not bleed: namespace 'a' has no row written under 'b'.
@@ -279,7 +285,7 @@ def test_unit_of_work_reports_the_failure_not_the_rollback(statement: str, failu
     be.upsert_node("BeliefState", "a", {})
     with pytest.raises(RuntimeError, match=failure) as raised, be.unit_of_work():
         be.upsert_node("BeliefState", "b", {})
-        be._exec(statement)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        be._exec(statement)  # noqa: SLF001
     assert not getattr(raised.value, "__notes__", [])
     assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
     with be.unit_of_work():
@@ -314,7 +320,7 @@ def test_unit_of_work_runs_nothing_after_a_failure_it_caught(
     with pytest.raises(RuntimeError, match="already failed") as raised, be.unit_of_work():
         be.upsert_node("BeliefState", "b", {})
         with pytest.raises(RuntimeError, match=failure):
-            be._exec(statement, parameters)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            be._exec(statement, parameters)  # noqa: SLF001
         be.upsert_node("BeliefState", "c", {})
     assert failure in str(raised.value.__cause__)
     assert _ids(be.match_nodes("BeliefState", {})) == ["a"]
@@ -327,7 +333,7 @@ def test_unit_of_work_that_finishes_after_a_caught_failure_rolls_back() -> None:
     with pytest.raises(RuntimeError, match="not committed") as raised, be.unit_of_work():
         be.upsert_node("BeliefState", "a", {})
         with pytest.raises(RuntimeError, match="Parser exception"):
-            be._exec("NOT CYPHER")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            be._exec("NOT CYPHER")  # noqa: SLF001
     assert "Parser exception" in str(raised.value.__cause__)
     assert _ids(be.match_nodes("BeliefState", {})) == []
     with be.unit_of_work():  # the connection is usable again
@@ -342,7 +348,7 @@ def test_unit_of_work_reports_a_wrapped_failure_silently(cause: str) -> None:
     be = _memory()
     with pytest.raises(LookupError) as raised, be.unit_of_work():
         try:
-            be._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            be._exec("RETURN 1/0")  # noqa: SLF001
         except RuntimeError as failure:
             if cause == "from":
                 raise LookupError("wrapped") from failure
@@ -362,7 +368,7 @@ def test_unit_of_work_stops_every_backend_on_its_connection_after_a_failure() ->
     with pytest.raises(RuntimeError, match="already failed"), a.unit_of_work():
         b.upsert_node("BeliefState", "x", {})
         with pytest.raises(RuntimeError, match="Divide by zero"):
-            a._exec("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            a._exec("RETURN 1/0")  # noqa: SLF001
         b.upsert_node("BeliefState", "c", {})
     assert _ids(b.match_nodes("BeliefState", {})) == []
 
@@ -404,16 +410,16 @@ def test_unit_of_work_reports_a_failure_on_the_bare_connection_at_commit() -> No
         be.unit_of_work(),
         pytest.raises(RuntimeError, match="Divide by zero"),
     ):
-        be._conn.execute("RETURN 1/0")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        be._conn.execute("RETURN 1/0")  # noqa: SLF001
     be.close()
 
 
 def test_open_closes_what_it_opened_when_the_backend_fails() -> None:
     """A bad namespace leaves no database open behind a backend nobody can close."""
-    opened: list[object] = []
+    opened: list[Database] = []
     real = lb.Database
 
-    def tracked(*args: object, **kwargs: object) -> object:
+    def tracked(*args: Any, **kwargs: Any) -> Database:
         db = real(*args, **kwargs)
         opened.append(db)
         return db
@@ -423,15 +429,15 @@ def test_open_closes_what_it_opened_when_the_backend_fails() -> None:
         with pytest.raises(ValueError, match="namespace must match"):
             LadybugBackend.open(":memory:", namespace="bad-ns")
     [db] = opened
-    assert db.is_closed  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    assert db.is_closed
 
 
 def test_open_closes_the_database_when_the_connection_fails() -> None:
     """A connection that can't be opened leaves no database open either."""
-    opened: list[object] = []
+    opened: list[Database] = []
     real = lb.Database
 
-    def tracked(*args: object, **kwargs: object) -> object:
+    def tracked(*args: Any, **kwargs: Any) -> Database:
         db = real(*args, **kwargs)
         opened.append(db)
         return db
@@ -445,22 +451,22 @@ def test_open_closes_the_database_when_the_connection_fails() -> None:
         with pytest.raises(RuntimeError, match="no connection"):
             LadybugBackend.open(":memory:")
     [db] = opened
-    assert db.is_closed  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    assert db.is_closed
 
 
 def test_open_closes_the_database_when_the_backend_and_the_connection_close_fail() -> None:
     """A bad namespace, then a connection that won't close: the database still closes."""
-    opened: list[object] = []
+    opened: list[Database] = []
     real_database, real_connection = lb.Database, lb.Connection
 
-    def tracked(*args: object, **kwargs: object) -> object:
+    def tracked(*args: Any, **kwargs: Any) -> Database:
         db = real_database(*args, **kwargs)
         opened.append(db)
         return db
 
     class Sticky:
-        def __init__(self, db: object) -> None:
-            self.real = real_connection(db)  # pyright: ignore[reportArgumentType]
+        def __init__(self, db: Database) -> None:
+            self.real = real_connection(db)
 
         def close(self) -> None:
             self.real.close()
@@ -473,31 +479,31 @@ def test_open_closes_the_database_when_the_backend_and_the_connection_close_fail
             LadybugBackend.open(":memory:", namespace="bad-ns")
     assert isinstance(raised.value.__context__, ValueError)
     [db] = opened
-    assert db.is_closed  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    assert db.is_closed
 
 
 def test_close_closes_the_database_when_the_connection_wont_close() -> None:
     """A connection that fails to close still leaves the database closed."""
     be = LadybugBackend.open(":memory:")
-    real = be._conn  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    real = be._conn  # noqa: SLF001
 
     class Stuck:
         def close(self) -> None:
             real.close()  # closed for real, before its database, then reported stuck
             raise RuntimeError("stuck")
 
-    be._conn = Stuck()  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # noqa: SLF001
+    be._conn = cast("Connection", Stuck())  # noqa: SLF001
     with pytest.raises(RuntimeError, match="stuck"):
         be.close()
-    assert be._db is not None  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    assert be._db.is_closed  # noqa: SLF001  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue, reportUnknownMemberType]
+    assert be._db is not None  # noqa: SLF001
+    assert be._db.is_closed  # noqa: SLF001
 
 
 def test_unit_of_work_notes_a_rollback_that_fails() -> None:
     """A ROLLBACK that fails for another reason is noted on the block's error, not raised."""
     be = _memory()
     with pytest.raises(RuntimeError, match="boom") as raised, be.unit_of_work():
-        be._conn.close()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        be._conn.close()  # noqa: SLF001
         raise RuntimeError("boom")
     assert any("ROLLBACK after it failed too" in note for note in raised.value.__notes__)
 
@@ -515,18 +521,18 @@ def test_deep_walk_that_fails_in_a_unit_of_work_restores_the_cap() -> None:
     """A deep walk that fails inside a unit raises its own error and leaves the cap as it was."""
     be = _memory()
     be.upsert_node("BeliefState", "a", {})
-    real = be._conn.execute  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    real = be._conn.execute  # noqa: SLF001
 
     def failing(cypher: str, parameters: dict[str, object] | None = None) -> object:
         if cypher.startswith("MATCH p="):
             raise RuntimeError("walk failed")
         return real(cypher, parameters=parameters or {})
 
-    be._conn.execute = failing  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # noqa: SLF001
+    be._conn.execute = cast("Any", failing)  # noqa: SLF001
     with pytest.raises(RuntimeError, match="walk failed"), be.unit_of_work():
         be.traverse("a", frozenset({"DEPENDS_ON"}), None)
-    be._conn.execute = real  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # noqa: SLF001
-    assert be._read_var_length_cap() == 30  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    be._conn.execute = real  # noqa: SLF001
+    assert be._read_var_length_cap() == 30  # noqa: SLF001
     be.close()
 
 

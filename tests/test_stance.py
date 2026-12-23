@@ -30,7 +30,7 @@ _TRIPLES = list(itertools.product(Stance, repeat=3))  # 64
 def _binop(name: str) -> Callable[[object, object], object]:
     # Fetch an ``operator.*`` binary function as a uniformly-typed ``(object, object) ->
     # object`` callable. Going through ``getattr`` (rather than ``operator.xor`` etc. by
-    # attribute) keeps basedpyright-strict clean: several ``operator`` members are only
+    # attribute) kept basedpyright-strict clean: several ``operator`` members are only
     # partially typed in the stubs, so a literal ``[operator.xor, ...]`` list trips
     # ``reportUnknownMemberType`` — replacing the old per-line ``reportOperatorIssue`` wall
     # with a single typed seam here instead of scattered ignores.

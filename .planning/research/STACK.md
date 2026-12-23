@@ -114,7 +114,7 @@ res = conn.execute(
     "MATCH (b:Belief) WHERE b.belief_id = $bid RETURN b.*",
     parameters={"bid": belief_id},
 )
-for row in res:        # iterable
+for row in res:  # iterable
     ...
 # Also: res.get_all() -> list[tuple]; res.has_next()/res.get_next();
 #       res.get_as_df() (Pandas) / get_as_pl() (Polars) / get_as_arrow()
@@ -153,6 +153,7 @@ The design needs **both** injected and self-managed connections. With Ladybug's 
 from __future__ import annotations
 import ladybug as lb
 
+
 class MemoryCore:
     def __init__(self, connection: lb.Connection, *, namespace_prefix: str = "") -> None:
         """INJECTED mode (NVM's primary need / R19 tenancy).
@@ -186,8 +187,11 @@ class MemoryCore:
             # close the connection/db the core opened; no-op in injected mode
             ...
 
-    def __enter__(self) -> "MemoryCore": return self
-    def __exit__(self, *exc: object) -> None: self.close()
+    def __enter__(self) -> "MemoryCore":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 ```
 
 Key correctness rules this encodes:
@@ -207,6 +211,7 @@ Use **in-memory Ladybug per test** — fastest, zero filesystem, perfectly priva
 import ladybug as lb
 import pytest
 from doxastica import MemoryCore
+
 
 @pytest.fixture
 def core() -> MemoryCore:
@@ -232,20 +237,26 @@ The AGM property suite generates **operation sequences** and asserts postulates 
 import string
 from hypothesis import strategies as st
 from hypothesis.stateful import (
-    RuleBasedStateMachine, rule, initialize, invariant, precondition, Bundle,
+    RuleBasedStateMachine,
+    rule,
+    initialize,
+    invariant,
+    precondition,
+    Bundle,
 )
 from doxastica import MemoryCore
 
-scope_ids  = st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=6)
+scope_ids = st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=6)
 belief_ids = st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=6)
-values     = st.text(max_size=20)   # opaque to the core
+values = st.text(max_size=20)  # opaque to the core
+
 
 class BeliefStoreMachine(RuleBasedStateMachine):
     scopes = Bundle("scopes")
 
     @initialize()
     def setup(self) -> None:
-        self.core = MemoryCore.open(":memory:")   # fresh throwaway DB per run
+        self.core = MemoryCore.open(":memory:")  # fresh throwaway DB per run
         self.model: dict[tuple[str, str], str] = {}  # oracle / shadow model
 
     @rule(target=scopes, sid=scope_ids)
@@ -255,13 +266,12 @@ class BeliefStoreMachine(RuleBasedStateMachine):
 
     @rule(scope=scopes, bid=belief_ids, value=values)
     def revise(self, scope: str, bid: str, value: str) -> None:
-        eid = _new_event_id()                      # UUID7, monotonic
+        eid = _new_event_id()  # UUID7, monotonic
         self.core.revise(scope, bid, value, eid)
-        self.model[(scope, bid)] = value          # AGM 'success': new belief is in
+        self.model[(scope, bid)] = value  # AGM 'success': new belief is in
 
     @rule(scope=scopes, bid=belief_ids, value=values)
-    def expand(self, scope: str, bid: str, value: str) -> None:
-        ...
+    def expand(self, scope: str, bid: str, value: str) -> None: ...
 
     @precondition(lambda self: bool(self.model))
     @rule(scope=scopes, bid=belief_ids)
@@ -279,6 +289,7 @@ class BeliefStoreMachine(RuleBasedStateMachine):
         # AGM success: after revise(p), p is believed (== current value)
         for (scope, bid), v in self.model.items():
             assert self.core.current_value(scope, bid) == v
+
 
 # Pytest entrypoint:
 TestBeliefStore = BeliefStoreMachine.TestCase

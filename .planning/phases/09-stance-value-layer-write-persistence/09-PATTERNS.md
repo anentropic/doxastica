@@ -56,7 +56,7 @@ class Status(StrEnum):
 analog governs *placement and docstring house-style only*, not the base class. Drop-in from
 RESEARCH lines 84-105:
 ```python
-from enum import Enum          # add alongside the existing `from enum import StrEnum` (line 24)
+from enum import Enum  # add alongside the existing `from enum import StrEnum` (line 24)
 from functools import total_ordering
 
 
@@ -124,7 +124,7 @@ inside `_hydrate`, `core.py` line 274.
 
 **Add (with the divergence):**
 ```python
-            stance=Stance[props["stance"]],   # NAME-lookup — NOT Stance(props["stance"])
+stance = (Stance[props["stance"]],)  # NAME-lookup — NOT Stance(props["stance"])
 ```
 
 **CRITICAL DIVERGENCE (Pitfall 1, "single most likely bug"):** `status` uses `Status(...)`
@@ -143,25 +143,25 @@ integer rank, so `Stance("certain")` raises `ValueError`. Use subscript `Stance[
 
 **Current signature + props dict** (`core.py:278-311`):
 ```python
-    def _append_state(
-        self,
-        scope_id: str,
-        belief_id: str,
-        encoded_value: str,
-        source_event_id: UUID,
-        status: Status,
-        prior: dict[str, Any] | None,
-    ) -> BeliefState:
-        ...
-        props: dict[str, Any] = {
-            "state_id": str(state_id),
-            "belief_id": belief_id,
-            "scope_id": scope_id,
-            "source_event_id": str(source_event_id),
-            "value": encoded_value,   # caller-supplied stored form (encode policy is the caller's)
-            "status": status.value,
-            # + "stance": stance,     <-- str token, already .name; helper NEVER interprets it
-        }
+def _append_state(
+    self,
+    scope_id: str,
+    belief_id: str,
+    encoded_value: str,
+    source_event_id: UUID,
+    status: Status,
+    prior: dict[str, Any] | None,
+) -> BeliefState:
+    ...
+    props: dict[str, Any] = {
+        "state_id": str(state_id),
+        "belief_id": belief_id,
+        "scope_id": scope_id,
+        "source_event_id": str(source_event_id),
+        "value": encoded_value,  # caller-supplied stored form (encode policy is the caller's)
+        "status": status.value,
+        # + "stance": stance,     <-- str token, already .name; helper NEVER interprets it
+    }
 ```
 
 **Add:** a `stance: str` param (a pre-serialized token, exactly like `encoded_value: str`) and
@@ -178,19 +178,19 @@ the write boundary), so it is stored raw with no `.value`/`.name` call here.
 
 **Current delegation** (`core.py:334-345`):
 ```python
-        with self._backend.unit_of_work():
-            self._ensure_scope(scope_id)
-            self._backend.upsert_node("Belief", belief_id, {"belief_id": belief_id})
-            prior = self._current(scope_id, belief_id)
-            return self._append_state(
-                scope_id,
-                belief_id,
-                self._encode_value(value),   # encode once on write (DEF-02-01)
-                source_event_id,
-                status,
-                # + stance.name,             <-- D-02: serialize at the write boundary
-                prior,
-            )
+with self._backend.unit_of_work():
+    self._ensure_scope(scope_id)
+    self._backend.upsert_node("Belief", belief_id, {"belief_id": belief_id})
+    prior = self._current(scope_id, belief_id)
+    return self._append_state(
+        scope_id,
+        belief_id,
+        self._encode_value(value),  # encode once on write (DEF-02-01)
+        source_event_id,
+        status,
+        # + stance.name,             <-- D-02: serialize at the write boundary
+        prior,
+    )
 ```
 
 **Add:** a `stance: Stance` param to `_append`; pass `stance.name` to `_append_state` (mirrors
@@ -230,15 +230,15 @@ copies `prior["stance"]` the same verbatim way — no decode/re-encode (STANCE-0
 
 **Current `_append_state` call inside contract** (`core.py:412-419`):
 ```python
-            self._append_state(
-                scope_id,
-                belief_id,
-                prior["value"],   # D-05: copy STORED form verbatim (no re-dumps, Pitfall 2)
-                source_event_id,
-                Status.retracted,
-                # + prior["stance"],   <-- STANCE-04: stored token copied straight through
-                prior,
-            )
+self._append_state(
+    scope_id,
+    belief_id,
+    prior["value"],  # D-05: copy STORED form verbatim (no re-dumps, Pitfall 2)
+    source_event_id,
+    Status.retracted,
+    # + prior["stance"],   <-- STANCE-04: stored token copied straight through
+    prior,
+)
 ```
 
 **Add:** `prior["stance"]` passed verbatim as the new `_append_state` stance arg. **No signature
@@ -317,8 +317,12 @@ required field:
 ```python
 def test_belief_state_field_set_is_the_closed_six() -> None:
     assert set(BeliefState.model_fields) == {
-        "state_id", "belief_id", "scope_id",
-        "source_event_id", "value", "status",
+        "state_id",
+        "belief_id",
+        "scope_id",
+        "source_event_id",
+        "value",
+        "status",
     }
 ```
 Rename to `..._closed_seven` and add `"stance"` to the set (RESEARCH shape, lines 353-358). Add
@@ -365,7 +369,7 @@ def test_retracted_value_byte_identical_to_superseded(backend: BackendPort) -> N
     core.contract("alice", "payload", _event_id())
     retracted = core.get_revision_chain("payload")[-1]
     assert retracted.status.value == "retracted"
-    assert retracted.value == active.value   # <-- swap to: retracted.stance is active.stance
+    assert retracted.value == active.value  # <-- swap to: retracted.stance is active.stance
 ```
 
 **Fixture + helper to reuse:** the `backend` fixture (`conftest.py:34-55`, runs

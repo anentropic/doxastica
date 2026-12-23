@@ -37,7 +37,7 @@ def _make_belief_state() -> BeliefState:
 def test_belief_state_is_frozen() -> None:
     state = _make_belief_state()
     with pytest.raises(ValidationError):
-        state.belief_id = "mutated"  # type: ignore[misc]
+        state.belief_id = "mutated"  # ty: ignore[invalid-assignment] -- the write is the test
 
 
 def test_status_membership_is_exactly_active_and_retracted() -> None:
@@ -106,18 +106,20 @@ def test_belief_filter_rejects_unknown_field() -> None:
     # extra="forbid" makes the "triple-structure leak unrepresentable"
     # claim mechanical — an unknown kwarg must raise, not be silently discarded.
     with pytest.raises(ValidationError):
-        BeliefFilter(bogus=1)  # type: ignore[call-arg]
+        BeliefFilter.model_validate({"bogus": 1})
 
 
 def test_belief_state_rejects_unknown_field() -> None:
     with pytest.raises(ValidationError):
-        BeliefState(
-            state_id=uuid7(),
-            belief_id="b1",
-            scope_id="s1",
-            source_event_id=uuid7(),
-            value={"opaque": "blob"},
-            status=Status.active,
-            stance=Stance.certain,
-            provenance="leaked",  # type: ignore[call-arg]
+        BeliefState.model_validate(
+            {
+                "state_id": uuid7(),
+                "belief_id": "b1",
+                "scope_id": "s1",
+                "source_event_id": uuid7(),
+                "value": {"opaque": "blob"},
+                "status": Status.active,
+                "stance": Stance.certain,
+                "provenance": "leaked",
+            }
         )
