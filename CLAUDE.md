@@ -78,7 +78,7 @@ deferred, the formal core and its property-test suite must be right.
 |------|--------------|-------------------|-------|
 | **uv** (+ `uv_build`) | build `uv_build>=0.9.18`, pre-commit `uv-lock@0.10.3` | aligned | Build backend + env/lock manager. Keep. |
 | **ty** | `>=1.5.0` | 1.5.0 | Replaced basedpyright (no longer actively maintained). Extra rules on, warnings as errors; ruff `ANN` covers unannotated parameters. See config notes. |
-| **ruff** | `>=0.15.1` | 0.15.17 | Lint + format. Rule set `E,F,W,I,UP,B,SIM,TCH,D` is good. |
+| **ruff** | `>=0.15.1` | 0.15.17 | Lint + format. Rule set `E,F,W,I,UP,B,SIM,TCH,D,ANN`; `ANN` covers the unannotated parameters ty does not report. |
 | **pytest** | `>=8.0.0` | 9.0.3 | `>=8` happily resolves to 9.x. No change needed. |
 | **pytest-cov** | `>=6.0.0` | 6.x line | Coverage. |
 | **hypothesis** | *(not in template — ADD)* | **6.155.2** | The AGM property-test engine. **Add to dev group.** `requires-python>=3.10`. |
@@ -125,7 +125,7 @@ deferred, the formal core and its property-test suite must be right.
 ## Type-checking notes for this library
 - ty (replacing basedpyright, which is no longer actively maintained): `[tool.ty.*]` in `pyproject.toml` sets `python-version = "3.14"`, `include = ["src","tests"]`, warnings as errors and the stricter optional rules; ruff's `ANN` rules cover the unannotated parameters ty doesn't report.
 - **Ladybug's types are partial**: keep it wrapped behind the core's typed methods, and where a `# ty: ignore[rule] -- reason` or a `cast` is needed, keep it at the single DB-adapter boundary — not scattered.
-- pydantic models subclass `doxastica.models.CheckedModel` (`strict=TYPE_CHECKING`), so ty rejects a wrong constructor argument without changing run-time coercion.
+- pydantic models subclass `doxastica.models._CheckedModel` (`strict=TYPE_CHECKING`), so ty rejects a wrong constructor argument without changing run-time coercion.
 ## Python version posture
 - **Dev/CI primary: 3.14** (template's `python_version`) — native `uuid.uuid7()`, latest typing.
 - **Floor: 3.14** (`requires-python>=3.14`) — LOCKED (CONTEXT decision #2, Phase 1). Deliberately raised from the originally-scoped 3.11 so the core mints `state_id` UUID7 keys from the stdlib with zero extra deps. Ladybug supports `>=3.10,<3.15` and pydantic/hypothesis are green on 3.14, so the substrate is unaffected.

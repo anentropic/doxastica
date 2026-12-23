@@ -517,8 +517,7 @@ class LadybugScopeAtFoldMachine(_ScopeAtMachine):
 # ``.TestCase`` is the auto-collected pytest entry point each subclass generates; ``settings`` is
 # attached so each runs with the bounded step/example budget. Two classes ⇒ both backends covered.
 # The class/test names carry ``Fold`` so ``-k Fold`` selects exactly this property.
-# Hypothesis generates ``.TestCase`` dynamically (untyped), so the unittest-shim assignments and
-# re-exports are narrowly ignored — the single boundary where the dynamic attribute is touched.
+# Hypothesis generates ``.TestCase`` dynamically.
 MemoryScopeAtFoldMachine.TestCase.settings = _SETTINGS
 LadybugScopeAtFoldMachine.TestCase.settings = _SETTINGS
 

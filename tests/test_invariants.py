@@ -623,8 +623,7 @@ class LadybugSpineMachine(_SpineMachine):
 
 # ``.TestCase`` is the auto-collected pytest entry point each subclass generates; ``settings`` is
 # attached so each runs with the bounded step/example budget. Two classes ⇒ both backends covered.
-# Hypothesis generates ``.TestCase`` dynamically (untyped), so the unittest-shim assignments and
-# re-exports are narrowly ignored — the single boundary where the dynamic attribute is touched.
+# Hypothesis generates ``.TestCase`` dynamically.
 MemorySpineMachine.TestCase.settings = _SETTINGS
 LadybugSpineMachine.TestCase.settings = _SETTINGS
 

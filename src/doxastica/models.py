@@ -76,7 +76,7 @@ class Stance(Enum):
         return NotImplemented
 
 
-class CheckedModel(BaseModel):
+class _CheckedModel(BaseModel):
     """
     Strict to the type checker, and as lax as ever when it runs.
 
@@ -87,7 +87,7 @@ class CheckedModel(BaseModel):
     model_config = ConfigDict(strict=TYPE_CHECKING)
 
 
-class Scope(CheckedModel, frozen=True, extra="forbid"):
+class Scope(_CheckedModel, frozen=True, extra="forbid"):
     """
     A named belief-holder.
 
@@ -99,13 +99,13 @@ class Scope(CheckedModel, frozen=True, extra="forbid"):
     is_world: bool = False
 
 
-class Belief(CheckedModel, frozen=True, extra="forbid"):
+class Belief(_CheckedModel, frozen=True, extra="forbid"):
     """Stable logical identity — one per ``Belief`` node."""
 
     belief_id: str
 
 
-class BeliefState(CheckedModel, frozen=True, extra="forbid"):
+class BeliefState(_CheckedModel, frozen=True, extra="forbid"):
     """
     One immutable revision of a belief in a scope.
 
@@ -124,7 +124,7 @@ class BeliefState(CheckedModel, frozen=True, extra="forbid"):
     stance: Stance
 
 
-class BeliefFilter(CheckedModel, frozen=True, extra="forbid"):
+class BeliefFilter(_CheckedModel, frozen=True, extra="forbid"):
     """
     A filter over core-owned fields; every field set must match.
 
@@ -139,7 +139,7 @@ class BeliefFilter(CheckedModel, frozen=True, extra="forbid"):
     event_id_max: UUID | None = None
 
 
-class ImpactResult(CheckedModel, frozen=True, extra="forbid"):
+class ImpactResult(_CheckedModel, frozen=True, extra="forbid"):
     """
     The result of ``get_impact``: what was reached, and where a depth bound stopped the walk.
 

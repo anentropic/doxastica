@@ -59,7 +59,7 @@ docs = [
 ]
 
 [tool.ruff.lint.flake8-type-checking]
-runtime-evaluated-base-classes = ["pydantic.BaseModel", "doxastica.models.CheckedModel"]
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "doxastica.models._CheckedModel"]
 
 [tool.ty.environment]
 # The oldest Python this project supports, so newer APIs don't type-check clean.
