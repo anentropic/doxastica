@@ -155,31 +155,27 @@ new subtlety is the name/value asymmetry at the `_hydrate` reconstruction.
 ```python
 # WRITE — _append (in core.py), mirroring how value is pre-encoded:
 return self._append_state(
-    scope_id,
-    belief_id,
+    scope_id, belief_id,
     self._encode_value(value),
-    source_event_id,
-    status,
-    stance.name,  # <-- D-02 Option A: serialize at the write boundary
+    source_event_id, status,
+    stance.name,              # <-- D-02 Option A: serialize at the write boundary
     prior,
 )
 
 # WRITE — contract, mirroring the verbatim prior["value"] copy (Pitfall 2 sibling):
 self._append_state(
-    scope_id,
-    belief_id,
-    prior["value"],  # value token verbatim
-    source_event_id,
-    Status.retracted,
-    prior["stance"],  # <-- stance token verbatim (STANCE-04, structural)
+    scope_id, belief_id,
+    prior["value"],           # value token verbatim
+    source_event_id, Status.retracted,
+    prior["stance"],          # <-- stance token verbatim (STANCE-04, structural)
     prior,
 )
 
 # _append_state — store the token unchanged in the manual props dict:
-props["stance"] = stance  # a str, already the .name token; helper NEVER interprets it
+props["stance"] = stance      # a str, already the .name token; helper NEVER interprets it
 
 # READ — _hydrate (the trap):
-stance = (Stance[props["stance"]],)  # NAME-lookup ✅  — NOT Stance(props["stance"]) ❌
+stance=Stance[props["stance"]],   # NAME-lookup ✅  — NOT Stance(props["stance"]) ❌
 ```
 
 ### Anti-Patterns to Avoid
@@ -292,9 +288,8 @@ def test_stance_round_trips_byte_stable(backend: BackendPort) -> None:
     core = MemoryCore(backend)
     core.revise("alice", "b1", "v", _event_id(), stance=Stance.suspected)
     [state] = core.query_scope("alice", BeliefFilter())
-    assert state.stance is Stance.suspected  # member identity, name-hydrated
-    assert state.stance.name == "suspected"  # the stored wire token
-
+    assert state.stance is Stance.suspected      # member identity, name-hydrated
+    assert state.stance.name == "suspected"       # the stored wire token
 
 def test_stance_defaults_to_certain(backend: BackendPort) -> None:
     """STANCE-03: omitting stance defaults to certain (existing callers unaffected)."""
@@ -313,15 +308,14 @@ def test_contract_preserves_stance_verbatim(backend: BackendPort) -> None:
     core.contract("alice", "p", _event_id())
     retracted = core.get_revision_chain("p")[-1]
     assert retracted.status is Status.retracted
-    assert retracted.stance is active.stance  # verbatim, no decode/re-encode
-
+    assert retracted.stance is active.stance      # verbatim, no decode/re-encode
 
 def test_get_scope_at_reconstructs_stance(backend: BackendPort) -> None:
     """STANCE-05: time-travel round-trips stance along with the rest of the state."""
     core = MemoryCore(backend)
     s = core.revise("alice", "p", "v", _event_id(), stance=Stance.suspected)
     [state] = core.get_scope_at("alice", s.source_event_id)
-    assert state.stance is Stance.suspected  # no dedicated code — _hydrate does it
+    assert state.stance is Stance.suspected       # no dedicated code — _hydrate does it
 ```
 
 ### SC2 — type-level TypeError guarantees (unit; no backend needed)
@@ -329,31 +323,25 @@ def test_get_scope_at_reconstructs_stance(backend: BackendPort) -> None:
 import pytest
 from doxastica.models import Stance
 
-
 def test_stance_total_order() -> None:
     assert Stance.doubted < Stance.suspected < Stance.believed < Stance.certain
     assert sorted([Stance.certain, Stance.doubted]) == [Stance.doubted, Stance.certain]
 
-
-@pytest.mark.parametrize(
-    "op",
-    [
-        lambda: Stance.certain + Stance.doubted,  # type: ignore[operator]
-        lambda: Stance.certain * 2,  # type: ignore[operator]
-        lambda: Stance.believed < 5,  # type: ignore[operator]
-        lambda: Stance.believed > 5,  # type: ignore[operator]
-    ],
-)
+@pytest.mark.parametrize("op", [
+    lambda: Stance.certain + Stance.doubted,   # type: ignore[operator]
+    lambda: Stance.certain * 2,                # type: ignore[operator]
+    lambda: Stance.believed < 5,               # type: ignore[operator]
+    lambda: Stance.believed > 5,               # type: ignore[operator]
+])
 def test_stance_arithmetic_and_cross_type_raise(op) -> None:
     with pytest.raises(TypeError):
         op()
-
 
 def test_stance_hydration_is_name_based() -> None:
     # guards Pitfall 1 directly
     assert Stance["certain"] is Stance.certain
     with pytest.raises(ValueError):
-        Stance("certain")  # value-lookup on the token must fail — proves the .name discipline
+        Stance("certain")   # value-lookup on the token must fail — proves the .name discipline
 ```
 *(Note the `# type: ignore[operator]` markers: basedpyright-strict will statically flag these as
 invalid operations — which is itself part of the guarantee. Confirm the exact ignore code during
@@ -364,13 +352,8 @@ to those lines keeps the suite clean.)*
 ```python
 def test_belief_state_field_set_is_the_closed_seven() -> None:
     assert set(BeliefState.model_fields) == {
-        "state_id",
-        "belief_id",
-        "scope_id",
-        "source_event_id",
-        "value",
-        "status",
-        "stance",
+        "state_id", "belief_id", "scope_id",
+        "source_event_id", "value", "status", "stance",
     }
 ```
 

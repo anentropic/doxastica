@@ -142,7 +142,6 @@ The diagram's only new edges vs. the current file are the `STANCE` payload threa
    ```python
    # Source: hypothesis stateful docs (event() shows in --hypothesis-show-statistics)
    from hypothesis import event
-
    ...
    has_cur, _v, cur_stance = self._shadow_current(scope_id, belief_id)  # BEFORE mirroring the new op
    if has_cur and cur_stance is not stance:
@@ -168,8 +167,7 @@ The diagram's only new edges vs. the current file are the `STANCE` payload threa
            assert b == {"b1": ("v", Stance.certain)}
        finally:
            close = getattr(be, "close", None)
-           if callable(close):
-               close()
+           if callable(close): close()
    ```
    This is a *proof the guard guards* — it pins the widening itself, on both backends. Reuses the existing `_build_backend` helper (§573–583).
 
@@ -185,26 +183,22 @@ import itertools, operator
 import pytest
 from doxastica.models import Stance
 
-_PAIRS = list(itertools.product(Stance, repeat=2))  # 16
-_TRIPLES = list(itertools.product(Stance, repeat=3))  # 64
-
+_PAIRS = list(itertools.product(Stance, repeat=2))     # 16
+_TRIPLES = list(itertools.product(Stance, repeat=3))   # 64
 
 @pytest.mark.parametrize("a", list(Stance))
 def test_irreflexivity(a):
     assert not (a < a) and not (a > a) and (a == a)
-
 
 @pytest.mark.parametrize("a,b", _PAIRS)
 def test_totality_trichotomy(a, b):
     # exactly one of <, ==, > holds (totality + antisymmetry together)
     assert (a < b) + (a == b) + (a > b) == 1
 
-
 @pytest.mark.parametrize("a,b", _PAIRS)
 def test_antisymmetry(a, b):
     if a < b:
         assert not (b < a) and a != b
-
 
 @pytest.mark.parametrize("a,b,c", _TRIPLES)
 def test_transitivity(a, b, c):
@@ -219,22 +213,9 @@ def test_transitivity(a, b, c):
 **Example:**
 ```python
 import operator
-
-_ARITH = [
-    operator.add,
-    operator.sub,
-    operator.mul,
-    operator.truediv,
-    operator.floordiv,
-    operator.mod,
-    operator.pow,
-    operator.and_,
-    operator.or_,
-    operator.xor,
-    operator.lshift,
-    operator.rshift,
-]
-
+_ARITH = [operator.add, operator.sub, operator.mul, operator.truediv,
+          operator.floordiv, operator.mod, operator.pow,
+          operator.and_, operator.or_, operator.xor, operator.lshift, operator.rshift]
 
 @pytest.mark.parametrize("op", _ARITH)
 @pytest.mark.parametrize("a,b", _PAIRS)
@@ -242,10 +223,7 @@ def test_no_arithmetic_operator_is_reachable(op, a, b):
     with pytest.raises(TypeError):
         op(a, b)  # closure: every arithmetic op × every member pair raises
 
-
-@pytest.mark.parametrize(
-    "other", [5, "certain", None, 1.5, Stance]
-)  # representative non-Stance operands
+@pytest.mark.parametrize("other", [5, "certain", None, 1.5, Stance])  # representative non-Stance operands
 @pytest.mark.parametrize("member", list(Stance))
 def test_cross_type_comparison_raises(member, other):
     for cmp in (operator.lt, operator.gt, operator.le, operator.ge):
@@ -265,7 +243,7 @@ def test_stance_round_trips_byte_stable(backend, stance):
     core = MemoryCore(backend)
     core.revise("alice", "b1", "v", _event_id(), stance=stance)
     [state] = core.query_scope("alice", BeliefFilter())
-    assert state.stance is stance  # `is`-identity: name-vs-value hydrate bug raises loud
+    assert state.stance is stance          # `is`-identity: name-vs-value hydrate bug raises loud
     assert state.stance.name == stance.name
 ```
 Apply the same `@pytest.mark.parametrize("stance", list(Stance))` to `test_contract_preserves_stance_verbatim` and `test_get_scope_at_reconstructs_stance`. This is **exhaustive over the 4-member domain** (D-05 discipline: enumerate tiny domains) and composes cleanly with the `backend` fixture's `params=["memory","ladybug"]` → 8 cases each. Keeps the `is`-identity assertions (D-07). Optionally add ONE stance-*varying op-sequence* test if the reviewer wants sequences — but the SC1 stateful machine already exercises stance-varying sequences on both backends once threaded, so the exhaustive single-op parametrization is sufficient for SC3's stated properties.
@@ -335,7 +313,6 @@ def _shadow_current(self, scope_id: str, belief_id: str) -> tuple[bool, Any, Sta
     if status == "retracted":
         return (False, None, None)
     return (True, value, stance)
-
 
 def _shadow_base(self, scope_id: str) -> dict[str, tuple[Any, Stance]]:
     base: dict[str, tuple[Any, Stance]] = {}

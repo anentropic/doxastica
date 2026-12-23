@@ -19,9 +19,9 @@ behavior change — verbatim relocation/removal.
 ## Final construction API
 
 ```python
-MemoryCore(InMemoryBackend())  # was doxastica.in_memory()
-MemoryCore(LadybugBackend.open("graph.db"))  # unchanged
-MemoryCore(LadybugBackend.from_connection(conn))  # was doxastica.from_connection(conn)
+MemoryCore(InMemoryBackend())                      # was doxastica.in_memory()
+MemoryCore(LadybugBackend.open("graph.db"))        # unchanged
+MemoryCore(LadybugBackend.from_connection(conn))   # was doxastica.from_connection(conn)
 ```
 
 ## Tasks completed

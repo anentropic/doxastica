@@ -370,55 +370,44 @@ it) **and** open/manage its own (standalone / tests). Verified constraint: Ladyb
 ```python
 class ConnectionProvider(Protocol):
     def connection(self) -> "ladybug.Connection": ...
-    def close(self) -> None: ...  # no-op for injected; real for managed
+    def close(self) -> None: ...          # no-op for injected; real for managed
     @property
     def owns_lifecycle(self) -> bool: ...  # managed=True, injected=False
-
 
 class InjectedConnection:
     """NVM's path: NVM owns the Database; it leases us a Connection (or the Database
     handle to make our own). We NEVER close it."""
-
     def __init__(self, conn: "ladybug.Connection") -> None: ...
-
     # owns_lifecycle = False; close() is a no-op
-
 
 class ManagedConnection:
     """Standalone/tests: we open the Database (file path or in-memory "") and a
     Connection, and we own teardown."""
-
     def __init__(self, db_path: str | None = None) -> None:
-        self._db = ladybug.Database(db_path or "")  # "" == in-memory
+        self._db = ladybug.Database(db_path or "")   # "" == in-memory
         self._conn = ladybug.Connection(self._db)
-
     # owns_lifecycle = True; close() closes both
 ```
 
 `MemoryCore` accepts either, plus the namespace:
 
 ```python
-class MemoryCore:  # implements BeliefStore
+class MemoryCore:                      # implements BeliefStore
     def __init__(self, conn: "ladybug.Connection", *, namespace: str = "dox") -> None:
         self._provider = InjectedConnection(conn)
         self._ns = namespace
-        schema.bootstrap(conn, namespace)  # idempotent CREATE ... IF NOT EXISTS
+        schema.bootstrap(conn, namespace)     # idempotent CREATE ... IF NOT EXISTS
 
     @classmethod
     def open(cls, db_path: str | None = None, *, namespace: str = "dox") -> "MemoryCore":
         provider = ManagedConnection(db_path)
         core = cls(provider.connection(), namespace=namespace)
-        core._provider = provider  # so close() tears the DB down
+        core._provider = provider             # so close() tears the DB down
         return core
 
-    def close(self) -> None:
-        self._provider.close()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
+    def close(self) -> None: self._provider.close()
+    def __enter__(self): return self
+    def __exit__(self, *exc): self.close()
 ```
 
 Why this is the right shape, not over-engineering:

@@ -18,9 +18,9 @@ already a zero-arg constructor).
 
 Final construction API:
 ```python
-MemoryCore(InMemoryBackend())  # was doxastica.in_memory()
-MemoryCore(LadybugBackend.open("graph.db"))  # was doxastica.open("graph.db")
-MemoryCore(LadybugBackend.from_connection(conn))  # was doxastica.from_connection(conn)
+MemoryCore(InMemoryBackend())                      # was doxastica.in_memory()
+MemoryCore(LadybugBackend.open("graph.db"))        # was doxastica.open("graph.db")
+MemoryCore(LadybugBackend.from_connection(conn))   # was doxastica.from_connection(conn)
 ```
 
 ## Scope
