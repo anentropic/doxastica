@@ -25,7 +25,7 @@ oracle — lives here too, below.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, override
 
 import pytest
 from hypothesis import settings
@@ -463,6 +463,7 @@ class _ScopeAtMachine(RuleBasedStateMachine):
                     f"get_scope_at={got!r} fold={expected!r}"
                 )
 
+    @override
     def teardown(self) -> None:
         """
         Release the per-example backend (ladybug owns a native in-memory DB handle).
@@ -516,10 +517,9 @@ class LadybugScopeAtFoldMachine(_ScopeAtMachine):
 # ``.TestCase`` is the auto-collected pytest entry point each subclass generates; ``settings`` is
 # attached so each runs with the bounded step/example budget. Two classes ⇒ both backends covered.
 # The class/test names carry ``Fold`` so ``-k Fold`` selects exactly this property.
-# Hypothesis generates ``.TestCase`` dynamically (untyped), so the unittest-shim assignments and
-# re-exports are narrowly ignored — the single boundary where the dynamic attribute is touched.
-MemoryScopeAtFoldMachine.TestCase.settings = _SETTINGS  # pyright: ignore[reportUnknownMemberType]
-LadybugScopeAtFoldMachine.TestCase.settings = _SETTINGS  # pyright: ignore[reportUnknownMemberType]
+# Hypothesis generates ``.TestCase`` dynamically.
+MemoryScopeAtFoldMachine.TestCase.settings = _SETTINGS
+LadybugScopeAtFoldMachine.TestCase.settings = _SETTINGS
 
-MemoryScopeAtFoldTest = MemoryScopeAtFoldMachine.TestCase  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
-LadybugScopeAtFoldTest = LadybugScopeAtFoldMachine.TestCase  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
+MemoryScopeAtFoldTest = MemoryScopeAtFoldMachine.TestCase
+LadybugScopeAtFoldTest = LadybugScopeAtFoldMachine.TestCase

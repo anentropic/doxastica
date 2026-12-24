@@ -77,7 +77,7 @@ def diverging_beliefs(
     # ONE round-trip: the full-label scan ("single query" = one round-trip). The port's
     # AND-equality filter cannot express `scope_id IN {a, b}`, so we filter both scopes in Python
     # below — NOT a second scan and NOT two scope-query calls (the Anti-Pattern).
-    rows = core._backend.match_nodes("BeliefState", {})  # pyright: ignore[reportPrivateUsage]
+    rows = core._backend.match_nodes("BeliefState", {})
     active = frozenset({Status.active})
     rows_a = [r for r in rows if r["scope_id"] == scope_a]
     rows_b = [r for r in rows if r["scope_id"] == scope_b]
@@ -87,8 +87,8 @@ def diverging_beliefs(
     tails_b = _current_tails(rows_b, active)
     out: list[tuple[str, Any, Any]] = []
     for belief_id in tails_a.keys() & tails_b.keys():  # inner join on belief_id
-        value_a = MemoryCore._decode_value(tails_a[belief_id]["value"])  # pyright: ignore[reportPrivateUsage]
-        value_b = MemoryCore._decode_value(tails_b[belief_id]["value"])  # pyright: ignore[reportPrivateUsage]
+        value_a = MemoryCore._decode_value(tails_a[belief_id]["value"])
+        value_b = MemoryCore._decode_value(tails_b[belief_id]["value"])
         if value_a != value_b:
             out.append((belief_id, value_a, value_b))
     return out

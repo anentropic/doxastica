@@ -16,10 +16,10 @@ inspects it) and ``source_event_id`` is a caller-supplied, non-unique handle.
 
 from enum import Enum, StrEnum
 from functools import total_ordering
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID  # noqa: TC003  (pydantic resolves field annotations at runtime)
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 # The reserved world-scope id: the one id for which ``get_or_create_scope`` returns
 # ``Scope(is_world=True)``. Dunder-wrapped so it can't collide with a caller's scope named "world".
@@ -76,7 +76,18 @@ class Stance(Enum):
         return NotImplemented
 
 
-class Scope(BaseModel, frozen=True, extra="forbid"):
+class _CheckedModel(BaseModel):
+    """
+    Strict to the type checker, and as lax as ever when it runs.
+
+    pydantic turns ``"5"`` into ``5``, so a type checker would otherwise accept any
+    string for an ``int`` field. ``strict`` is only true while type checking.
+    """
+
+    model_config = ConfigDict(strict=TYPE_CHECKING)
+
+
+class Scope(_CheckedModel, frozen=True, extra="forbid"):
     """
     A named belief-holder.
 
@@ -88,13 +99,13 @@ class Scope(BaseModel, frozen=True, extra="forbid"):
     is_world: bool = False
 
 
-class Belief(BaseModel, frozen=True, extra="forbid"):
+class Belief(_CheckedModel, frozen=True, extra="forbid"):
     """Stable logical identity — one per ``Belief`` node."""
 
     belief_id: str
 
 
-class BeliefState(BaseModel, frozen=True, extra="forbid"):
+class BeliefState(_CheckedModel, frozen=True, extra="forbid"):
     """
     One immutable revision of a belief in a scope.
 
@@ -113,7 +124,7 @@ class BeliefState(BaseModel, frozen=True, extra="forbid"):
     stance: Stance
 
 
-class BeliefFilter(BaseModel, frozen=True, extra="forbid"):
+class BeliefFilter(_CheckedModel, frozen=True, extra="forbid"):
     """
     A filter over core-owned fields; every field set must match.
 
@@ -128,7 +139,7 @@ class BeliefFilter(BaseModel, frozen=True, extra="forbid"):
     event_id_max: UUID | None = None
 
 
-class ImpactResult(BaseModel, frozen=True, extra="forbid"):
+class ImpactResult(_CheckedModel, frozen=True, extra="forbid"):
     """
     The result of ``get_impact``: what was reached, and where a depth bound stopped the walk.
 

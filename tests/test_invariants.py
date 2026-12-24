@@ -39,7 +39,7 @@ contains no production code.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import pytest
 from hypothesis import event, given, settings
@@ -590,6 +590,7 @@ class _SpineMachine(RuleBasedStateMachine):
                 f"appears more than once: {belief_ids}"
             )
 
+    @override
     def teardown(self) -> None:
         """
         Release the per-example backend (ladybug owns a native in-memory DB handle).
@@ -622,13 +623,12 @@ class LadybugSpineMachine(_SpineMachine):
 
 # ``.TestCase`` is the auto-collected pytest entry point each subclass generates; ``settings`` is
 # attached so each runs with the bounded step/example budget. Two classes ⇒ both backends covered.
-# Hypothesis generates ``.TestCase`` dynamically (untyped), so the unittest-shim assignments and
-# re-exports are narrowly ignored — the single boundary where the dynamic attribute is touched.
-MemorySpineMachine.TestCase.settings = _SETTINGS  # pyright: ignore[reportUnknownMemberType]
-LadybugSpineMachine.TestCase.settings = _SETTINGS  # pyright: ignore[reportUnknownMemberType]
+# Hypothesis generates ``.TestCase`` dynamically.
+MemorySpineMachine.TestCase.settings = _SETTINGS
+LadybugSpineMachine.TestCase.settings = _SETTINGS
 
-MemorySpineTest = MemorySpineMachine.TestCase  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
-LadybugSpineTest = LadybugSpineMachine.TestCase  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
+MemorySpineTest = MemorySpineMachine.TestCase
+LadybugSpineTest = LadybugSpineMachine.TestCase
 
 
 # === Single-operation AGM postulates — standalone @given tests over both backends ======

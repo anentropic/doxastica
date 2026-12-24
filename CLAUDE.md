@@ -37,7 +37,7 @@ deferred, the formal core and its property-test suite must be right.
   > constraint is REVERSED. `pydantic` is the sole required dep; `ladybug` moved to
   > `[project.optional-dependencies]`. `pip install doxastica` ships a working in-memory AGM
   > core with zero ladybug install; `pip install doxastica[ladybug]` adds the reference backend.
-- **Tooling**: `cookiecutter-python-uv-library` template — basedpyright strict typing,
+- **Tooling**: `cookiecutter-python-uv-library` template — ty type checking (with ruff `ANN`),
   ruff lint/format, pytest + coverage, pre-commit, git-cliff changelog, GitHub Actions.
 - **Storage**: LadybugDB / Cypher is the **reference** backend (PyPI package **`ladybug`**, a
   Kùzu fork — https://github.com/LadybugDB/ladybug), reached through the Phase-1 `BackendPort`.
@@ -77,12 +77,12 @@ deferred, the formal core and its property-test suite must be right.
 | Tool | Template pin | Current (2026-06) | Notes |
 |------|--------------|-------------------|-------|
 | **uv** (+ `uv_build`) | build `uv_build>=0.9.18`, pre-commit `uv-lock@0.10.3` | aligned | Build backend + env/lock manager. Keep. |
-| **basedpyright** | `>=1.38.0` (strict) | 1.39.7 | Strict typing is ideal for a "provably correct" core. See config notes. |
-| **ruff** | `>=0.15.1` | 0.15.17 | Lint + format. Rule set `E,F,W,I,UP,B,SIM,TCH,D` is good. |
+| **ty** | `>=1.5.0` | 1.5.0 | Replaced basedpyright (no longer actively maintained). Extra rules on, warnings as errors; ruff `ANN` covers unannotated parameters. See config notes. |
+| **ruff** | `>=0.15.1` | 0.15.17 | Lint + format. Rule set `E,F,W,I,UP,B,SIM,TCH,D,ANN`; `ANN` covers the unannotated parameters ty does not report. |
 | **pytest** | `>=8.0.0` | 9.0.3 | `>=8` happily resolves to 9.x. No change needed. |
 | **pytest-cov** | `>=6.0.0` | 6.x line | Coverage. |
 | **hypothesis** | *(not in template — ADD)* | **6.155.2** | The AGM property-test engine. **Add to dev group.** `requires-python>=3.10`. |
-| pre-commit (`prek`) | configured | — | ruff + ruff-format + uv-lock + basedpyright (local) + blacken-docs. |
+| pre-commit (`prek`) | configured | — | ruff + ruff-format + uv-lock + ty (local) + blacken-docs. |
 | git-cliff | `.cliff.toml` present | — | Conventional-commits changelog. |
 | mkdocs-material | docs group pinned | 9.7.x | Chosen docs framework (the cookiecutter also offers sphinx-shibuya; PROJECT wants a docs site — mkdocs-material is the lower-friction pick and is already wired with mkdocstrings). |
 ## Installation
@@ -90,7 +90,7 @@ deferred, the formal core and its property-test suite must be right.
 #   pip install doxastica            -> pydantic + working in-memory backend
 #   pip install doxastica[ladybug]   -> adds the ladybug reference backend
 # Dev / test tooling (hypothesis is the addition over the template defaults)
-# pytest, pytest-cov, basedpyright, ruff, ipython, pdbpp come from the template
+# pytest, pytest-cov, ty, ruff, ipython, pdbpp come from the template
 # (No UUID7 shim — the floor is 3.14, so `uuid.uuid7()` is in the stdlib. See "Python version posture".)
 ## Ladybug — the high-value detail (verified against docs.ladybugdb.com)
 ### Connection API (verified)
@@ -122,10 +122,10 @@ deferred, the formal core and its property-test suite must be right.
 - **Shadow/oracle model** (the `self.model` dict) is the standard way to assert AGM postulates (success, inclusion, vacuity, consistency, extensionality) — compare the real store against the simple in-memory oracle.
 - Drive it via `BeliefStoreMachine.TestCase` (pytest auto-collects) or `run_state_machine_as_test(BeliefStoreMachine)` for manual settings.
 - Pair the stateful machine with ordinary `@given` property tests for single-operation postulates (extensionality, vacuity) where a full sequence is overkill.
-## basedpyright / strict-typing notes for this library
-- Template sets `typeCheckingMode = "strict"`, `pythonVersion = "3.14"`, `include = ["src","tests"]`. Good.
-- **Ladybug ships types?** Unverified — likely partial. If `lb.Connection` / `lb.execute` return `Any`/untyped, strict mode will flag `reportUnknownMemberType` etc. Plan to wrap Ladybug behind the core's typed methods (you're doing that anyway) and, if needed, add a narrowly-scoped `[[tool.basedpyright.executionEnvironments]]` or `# pyright: ignore[...]` at the single DB-adapter boundary — not scattered. Keep `pydantic` models fully typed; that's where strictness pays off.
-- pydantic v2 + basedpyright strict play well together (pydantic ships `py.typed`).
+## Type-checking notes for this library
+- ty (replacing basedpyright, which is no longer actively maintained): `[tool.ty.*]` in `pyproject.toml` sets `python-version = "3.14"`, `include = ["src","tests"]`, warnings as errors and the stricter optional rules; ruff's `ANN` rules cover the unannotated parameters ty doesn't report.
+- **Ladybug's types are partial**: keep it wrapped behind the core's typed methods, and where a `# ty: ignore[rule] -- reason` or a `cast` is needed, keep it at the single DB-adapter boundary — not scattered.
+- pydantic models subclass `doxastica.models._CheckedModel` (`strict=TYPE_CHECKING`), so ty rejects a wrong constructor argument without changing run-time coercion.
 ## Python version posture
 - **Dev/CI primary: 3.14** (template's `python_version`) — native `uuid.uuid7()`, latest typing.
 - **Floor: 3.14** (`requires-python>=3.14`) — LOCKED (CONTEXT decision #2, Phase 1). Deliberately raised from the originally-scoped 3.11 so the core mints `state_id` UUID7 keys from the stdlib with zero extra deps. Ladybug supports `>=3.10,<3.15` and pydantic/hypothesis are green on 3.14, so the substrate is unaffected.
@@ -166,12 +166,11 @@ deferred, the formal core and its property-test suite must be right.
 
 Local verification MUST run the **entire** `prek` pre-commit suite, not just the change-specific
 checks (e.g. running `mkdocs build` or a doc script is not enough — it misses `blacken-docs`,
-`trailing-whitespace`, `end-of-file-fixer`, `ruff`, `ruff-format`, `uv-lock`, `basedpyright`).
+`trailing-whitespace`, `end-of-file-fixer`, `ruff`, `ruff-format`, `uv-lock`, `ty`).
 CI runs `prek run --all-files`; local verification must match it or failures only surface in CI.
 
-Run it with CI-parity environment (the `basedpyright` hook is `uv run basedpyright`, and without
-the ladybug extra synced it emits false `reportUnknown*` errors because ladybug's types can't be
-resolved):
+Run it with CI-parity environment (the `ty` hook is `uv run ty check`, and without the ladybug
+extra synced it reports ladybug's imports as unresolved):
 
 ```
 uv sync --locked --dev --extra ladybug
@@ -183,7 +182,7 @@ Notes:
   and `repo: local` blocks that older `pre-commit` versions reject with `InvalidConfigError`.
 - Do **not** rely on a git `pre-commit` hook alone: GSD's parallel executors commit with
   `--no-verify` and worktree runs may skip hooks, so the full-suite run must be an explicit
-  verification step. (A git hook is also a footgun in a ladybug-absent env — basedpyright would
+  verification step. (A git hook is also a footgun in a ladybug-absent env — ty would
   fail every commit.)
 <!-- GSD:conventions-end -->
 
