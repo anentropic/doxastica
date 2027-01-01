@@ -15,7 +15,7 @@ workflows:
     '.github/workflows/pr.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
-        - 'mishakav/pytest-coverage-comment@v1.13.1'
+        - 'mishakav/pytest-coverage-comment@v1.13.3'
     '.github/workflows/quality.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
@@ -25,7 +25,7 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.2'
         - 'orhun/git-cliff-action@v4.9.1'
-        - 'softprops/action-gh-release@v3.1.0'
+        - 'softprops/action-gh-release@v3.1.1'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/weekly.yml':
@@ -83,9 +83,9 @@ dependencies:
         commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
         owner_id: 115962839
         repo_id: 846733598
-    'mishakav/pytest-coverage-comment@v1.13.1':
-        ref: 'v1.13.1'
-        commit: 'sha1-4cfb48edc8f875ac019afdcfd97c48d78ad2b723'
+    'mishakav/pytest-coverage-comment@v1.13.3':
+        ref: 'v1.13.3'
+        commit: 'sha1-a255dd87cfff6302226bd9fc87f2bee34666817d'
         owner_id: 289035
         repo_id: 365032492
     'orhun/git-cliff-action@v4.9.1':
@@ -98,8 +98,8 @@ dependencies:
         commit: 'sha1-0c5077e51419868618aeaa5fe8019c62421857d6'
         owner_id: 108928776
         repo_id: 512644635
-    'softprops/action-gh-release@v3.1.0':
-        ref: 'v3.1.0'
-        commit: 'sha1-b8fc24e13ab96efed5a0dd7ec0e96411a26065e3'
+    'softprops/action-gh-release@v3.1.1':
+        ref: 'v3.1.1'
+        commit: 'sha1-4b16ca36ffa01f3b44351ceb81325d21f48602d5'
         owner_id: 2242
         repo_id: 204253808
